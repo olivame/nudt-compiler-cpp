@@ -1,0 +1,13 @@
+add_library(ir_passes STATIC
+  PassManager.cpp
+  Mem2Reg.cpp
+  ConstFold.cpp
+  DCE.cpp
+  CFGSimplify.cpp
+)
+
+target_link_libraries(ir_passes PUBLIC
+  build_options
+  ir_core
+  ir_analysis
+)
