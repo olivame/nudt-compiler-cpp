@@ -1,4 +1,1 @@
-// 函数翻译模块：
-// - 处理函数定义、参数列表与返回值翻译
-// - 创建并填充对应的 IR Function 对象
-
+#include "irgen/IRGen.h"

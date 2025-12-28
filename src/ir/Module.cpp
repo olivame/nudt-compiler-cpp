@@ -1,4 +1,10 @@
-// IR Module：
-// - 保存全局变量与函数列表
-// - 维护与目标相关的模块级信息（如需要）与符号表
+#include "ir/IR.h"
 
+namespace ir {
+
+Function* Module::CreateFunction(const std::string& name) {
+  functions_.push_back(std::make_unique<Function>(name));
+  return functions_.back().get();
+}
+
+}  // namespace ir
