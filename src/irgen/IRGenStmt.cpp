@@ -1,1 +1,4 @@
-#include "irgen/IRGen.h"
+// 语句翻译模块：
+// - 处理 if/while/return 等控制流构造
+// - 负责基本块创建、分支跳转与控制流收束
+

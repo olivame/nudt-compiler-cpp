@@ -1,15 +1,4 @@
-#include "ir/IR.h"
+// IR Function：
+// - 保存参数列表、基本块列表
+// - 记录函数属性/元信息（按需要扩展）
 
-namespace ir {
-
-Function::Function(std::string name)
-    : Value(Type::Int32(), std::move(name)),
-      entry_(std::make_unique<BasicBlock>("entry")) {}
-
-void Function::EnsureEntry() {
-  if (!entry_) {
-    entry_ = std::make_unique<BasicBlock>("entry");
-  }
-}
-
-}  // namespace ir
