@@ -7,11 +7,16 @@
 #include "irgen/IRGen.h"
 #include "sem/Sema.h"
 #include "utils/CLI.h"
+#include "utils/Log.h"
 #include "ast/AstNodes.h"
 
 int main(int argc, char** argv) {
   try {
     auto opts = ParseCLI(argc, argv);
+    if (opts.show_help) {
+      PrintHelp(std::cout);
+      return 0;
+    }
     auto antlr = ParseFileWithAntlr(opts.input);
     auto ast = BuildAst(antlr.tree);
     ast::PrintAST(*ast);  // 调试 AST

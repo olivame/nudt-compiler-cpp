@@ -5,6 +5,7 @@
 
 struct CLIOptions {
   std::string input;
+  bool show_help = false;
 };
 
 CLIOptions ParseCLI(int argc, char** argv);
