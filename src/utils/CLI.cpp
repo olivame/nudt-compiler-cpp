@@ -11,9 +11,11 @@
 
 CLIOptions ParseCLI(int argc, char** argv) {
   CLIOptions opt;
+  bool explicit_emit = false;
 
   if (argc <= 1) {
-    throw std::runtime_error("用法: compiler [--help] [--ast-dot <file.dot>] <input.sy>");
+    throw std::runtime_error(
+        "用法: compiler [--help] [--emit-ast] [--emit-ir] [--ast-dot <file.dot>] <input.sy>");
   }
 
   for (int i = 1; i < argc; ++i) {
@@ -31,6 +33,26 @@ CLIOptions ParseCLI(int argc, char** argv) {
       continue;
     }
 
+    if (std::strcmp(arg, "--emit-ast") == 0) {
+      if (!explicit_emit) {
+        opt.emit_ast = false;
+        opt.emit_ir = false;
+        explicit_emit = true;
+      }
+      opt.emit_ast = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--emit-ir") == 0) {
+      if (!explicit_emit) {
+        opt.emit_ast = false;
+        opt.emit_ir = false;
+        explicit_emit = true;
+      }
+      opt.emit_ir = true;
+      continue;
+    }
+
     if (arg[0] == '-') {
       throw std::runtime_error(std::string("未知参数: ") + arg +
                                "（使用 --help 查看用法）");
@@ -45,6 +67,10 @@ CLIOptions ParseCLI(int argc, char** argv) {
 
   if (opt.input.empty() && !opt.show_help) {
     throw std::runtime_error("缺少输入文件：请提供 <input.sy>（使用 --help 查看用法）");
+  }
+  if (!opt.emit_ast && !opt.emit_ir && opt.ast_dot_output.empty()) {
+    throw std::runtime_error(
+        "未选择任何输出：请使用 --emit-ast 或 --emit-ir（或使用 --ast-dot 导出图）");
   }
   return opt;
 }

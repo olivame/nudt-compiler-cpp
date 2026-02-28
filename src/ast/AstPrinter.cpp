@@ -60,6 +60,7 @@ void PrintAST(const CompUnit& cu) {
   PrintLine(0, "CompUnit");
   if (!cu.func) {
     PrintLine(1, "<empty>");
+    std::cout << "\n";
     return;
   }
 
@@ -86,6 +87,7 @@ void PrintAST(const CompUnit& cu) {
       PrintLine(3, "UnknownStmt");
     }
   }
+  std::cout << "\n";
 }
 
 namespace {
