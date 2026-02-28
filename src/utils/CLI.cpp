@@ -5,15 +5,15 @@
 
 #include "utils/CLI.h"
 
-#include <cstring>
-#include <string>
 #include <stdexcept>
+#include <string>
+#include <cstring>
 
 CLIOptions ParseCLI(int argc, char** argv) {
   CLIOptions opt;
 
   if (argc <= 1) {
-    throw std::runtime_error("用法: compiler [--help] <input.sy>");
+    throw std::runtime_error("用法: compiler [--help] [--ast-dot <file.dot>] <input.sy>");
   }
 
   for (int i = 1; i < argc; ++i) {
@@ -21,6 +21,14 @@ CLIOptions ParseCLI(int argc, char** argv) {
     if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
       opt.show_help = true;
       return opt;
+    }
+
+    if (std::strcmp(arg, "--ast-dot") == 0) {
+      if (i + 1 >= argc) {
+        throw std::runtime_error("参数错误: --ast-dot 需要一个输出路径");
+      }
+      opt.ast_dot_output = argv[++i];
+      continue;
     }
 
     if (arg[0] == '-') {
@@ -35,7 +43,7 @@ CLIOptions ParseCLI(int argc, char** argv) {
     opt.input = arg;
   }
 
-  if (opt.input.empty()) {
+  if (opt.input.empty() && !opt.show_help) {
     throw std::runtime_error("缺少输入文件：请提供 <input.sy>（使用 --help 查看用法）");
   }
   return opt;

@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <iosfwd>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,5 +67,7 @@ struct CompUnit {
 
 // 调试打印
 void PrintAST(const CompUnit& cu);
+// 导出 AST 为 Graphviz DOT。
+void PrintASTDot(const CompUnit& cu, std::ostream& os);
 
 }  // namespace ast
