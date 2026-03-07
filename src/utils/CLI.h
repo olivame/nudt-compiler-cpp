@@ -8,6 +8,7 @@ struct CLIOptions {
   std::string ast_dot_output;
   bool emit_ast = true;
   bool emit_ir = true;
+  bool emit_asm = false;
   bool show_help = false;
 };
 
