@@ -16,7 +16,7 @@ IRGenImpl::IRGenImpl(ir::Module& module)
 
 void IRGenImpl::Gen(const ast::CompUnit& ast) {
   if (!ast.func || !ast.func->body) {
-    throw std::runtime_error("AST 不完整：缺少 main 定义");
+    throw std::runtime_error("[irgen] AST 不完整：缺少 main 定义");
   }
   GenBlock(*ast.func->body);
 }

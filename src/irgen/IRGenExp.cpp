@@ -16,7 +16,7 @@ ir::Value* IRGenImpl::GenExpr(const ast::Expr& expr) {
   if (auto var = dynamic_cast<const ast::VarExpr*>(&expr)) {
     auto it = locals_.find(var->name);
     if (it == locals_.end()) {
-      throw std::runtime_error("变量未找到: " + var->name);
+      throw std::runtime_error("[irgen] 变量未找到: " + var->name);
     }
     std::string name = ir::DefaultContext().NextTemp();
     return builder_.CreateLoad(it->second, name);
@@ -33,5 +33,5 @@ ir::Value* IRGenImpl::GenExpr(const ast::Expr& expr) {
       return builder_.CreateBinary(ir::Opcode::Add, lhs, rhs, name);
     }
   }
-  throw std::runtime_error("不支持的表达式类型");
+  throw std::runtime_error("[irgen] 暂不支持的表达式类型");
 }
