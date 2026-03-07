@@ -1,4 +1,4 @@
-# Lab2：从 AST 生成中间表示（IR）
+# Lab2：中间表示生成
 
 ## 1. 本实验定位
 
@@ -11,9 +11,7 @@ Lab2 的目标是在该示例基础上扩展语义覆盖范围，逐步把更多
 
 1. 熟悉 IR 相关数据结构与构建接口。
 2. 理解当前 AST -> IR 的最小实现流程。
-3. 在现有框架上扩展 IR 生成能力，使其覆盖课程要求的Sysy语法。
-
-
+3. 在现有框架上扩展 IR 生成能力，使其覆盖课程要求的 SysY 语法。
 
 ## 3. 当前代码框架（与 Lab2 直接相关）
 
@@ -42,11 +40,11 @@ Lab2 的目标是在该示例基础上扩展语义覆盖范围，逐步把更多
    - `src/ir/IR.h`（当现有 IR 指令/类型不够用时）
    - `src/ir/IRBuilder.cpp`（当需要新增构建接口时）
    - `src/ir/IRPrinter.cpp`（新增 IR 指令后补齐打印）
-   - `src/irgen/IRGen.h`（当需要扩展状态或辅助接口）
+   - `src/irgen/IRGen.h`（当需要扩展状态或辅助接口时）
 
 2. 视实现需要可能修改
-   - `src/main.cpp`（当需要调整输出阶段行为）
-   - `src/sem/*`（当新增语法依赖更多语义信息）
+   - `src/main.cpp`（当需要调整输出阶段行为时）
+   - `src/sem/*`（当新增语法依赖更多语义信息时）
 
 ## 5. 当前最小示例实现说明
 
@@ -74,11 +72,9 @@ cmake --build build -j "$(nproc)"
 ```bash
 ./build/bin/compiler --emit-ir test/test_case/simple_add.sy
 ```
-`
 
-推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路,用于验证ir的正确性：
+推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路，用于验证 IR 的正确性：
 
 ```bash
 ./scripts/verify_ir_with_llvm.sh test/test_case/simple_add.sy out/ir --run
 ```
-
