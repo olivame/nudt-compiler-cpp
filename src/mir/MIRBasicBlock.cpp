@@ -1,4 +1,16 @@
-// 机器基本块（MIRBasicBlock）：
-// - 维护机器指令列表
-// - 记录或可计算机器级 CFG 前驱/后继信息
+#include "mir/MIR.h"
 
+#include <utility>
+
+namespace mir {
+
+MachineBasicBlock::MachineBasicBlock(std::string name)
+    : name_(std::move(name)) {}
+
+MachineInstr& MachineBasicBlock::Append(Opcode opcode,
+                                        std::initializer_list<Operand> operands) {
+  instructions_.emplace_back(opcode, std::vector<Operand>(operands));
+  return instructions_.back();
+}
+
+}  // namespace mir

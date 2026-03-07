@@ -1,4 +1,25 @@
-// 寄存器表示：
-// - 区分虚拟寄存器与物理寄存器，提供编号/属性等
-// - 寄存器类（RegClass）：GPR/FPR 等分类与可分配集合描述（供 RA 使用）
+#include "mir/MIR.h"
 
+#include <stdexcept>
+
+namespace mir {
+
+const char* PhysRegName(PhysReg reg) {
+  switch (reg) {
+    case PhysReg::W0:
+      return "w0";
+    case PhysReg::W8:
+      return "w8";
+    case PhysReg::W9:
+      return "w9";
+    case PhysReg::X29:
+      return "x29";
+    case PhysReg::X30:
+      return "x30";
+    case PhysReg::SP:
+      return "sp";
+  }
+  throw std::runtime_error("未知物理寄存器");
+}
+
+}  // namespace mir
