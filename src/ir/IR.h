@@ -12,6 +12,7 @@ namespace ir {
 
 class Type;
 class ConstantInt;
+class Instruction;
 
 // IR 上下文：集中管理类型、常量等共享资源，便于复用与扩展。
 class Context {
@@ -56,10 +57,13 @@ class Value {
   const std::shared_ptr<Type>& type() const { return type_; }
   const std::string& name() const { return name_; }
   void set_name(std::string n) { name_ = std::move(n); }
+  void AddUser(Instruction* user) { users_.push_back(user); }
+  const std::vector<Instruction*>& users() const { return users_; }
 
  protected:
   std::shared_ptr<Type> type_;
   std::string name_;
+  std::vector<Instruction*> users_;
 };
 
 class ConstantInt : public Value {
