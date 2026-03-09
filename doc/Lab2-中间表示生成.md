@@ -42,7 +42,7 @@ Lab2 的目标是在该示例基础上扩展语义覆盖范围，逐步把更多
    - `src/ir/IR.h`（当现有 IR 指令/类型不够用时）
    - `src/ir/IRBuilder.cpp`（当需要新增构建接口时）
    - `src/ir/IRPrinter.cpp`（新增 IR 指令后补齐打印）
-   - `src/irgen/IRGen.h`（当需要扩展状态或辅助接口）
+   - `src/irgen/IRGen.h`（当需要扩展状态或辅助接口时）
 
 2. 视实现需要可能修改
    - `src/main.cpp`（当需要调整输出阶段行为）
@@ -80,6 +80,7 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --emit-parse-tree test/test_case/simple_add.sy
 ```
 
+推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路，用于验证 IR 的正确性：
 推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路，用于验证 IR 的正确性：
 
 ```bash

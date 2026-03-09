@@ -88,10 +88,10 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --help
 ```
 
-（可选）生成 IR 并验证 LLVM 工具链是否可用：
+跑完整编译流程自检：从 SysY 源码生成 AArch64 汇编，完成汇编、链接，并在 QEMU 下运行结果程序：
 
 ```bash
-./scripts/verify_ir_with_llvm.sh test/test_case/simple_add.sy out/ir --run
+./scripts/verify_asm_with_qemu.sh test/test_case/simple_add.sy out/asm --run
 ```
 
-兼容说明：`scripts/gen_ir.sh` 仍可使用，但作为兼容入口会转调 `verify_ir_with_llvm.sh`。
+如果最终看到 `退出码: 3`，说明当前最小子集示例 `return a + b` 的完整链路已经跑通。
