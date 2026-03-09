@@ -1,37 +1,46 @@
-// 表达式翻译模块：
-// - 处理算术运算、比较、逻辑运算、函数调用等表达式
-// - 生成对应的 IR 指令并返回 SSA 值
-
 #include "irgen/IRGen.h"
 
 #include <stdexcept>
 
-#include "ast/AstNodes.h"
+#include "SysYParser.h"
 #include "ir/IR.h"
 
-ir::Value* IRGenImpl::GenExpr(const ast::Expr& expr) {
-  if (auto num = dynamic_cast<const ast::NumberExpr*>(&expr)) {
-    return ir::DefaultContext().GetConstInt(num->value);
+ir::Value* IRGenImpl::GenExpr(SysYParser::ExpContext& expr) {
+  if (!expr.addExp()) {
+    throw std::runtime_error("[irgen] 非法表达式");
   }
-  if (auto var = dynamic_cast<const ast::VarExpr*>(&expr)) {
-    auto it = locals_.find(var->name);
+  return GenAddExpr(*expr.addExp());
+}
+
+ir::Value* IRGenImpl::GenAddExpr(SysYParser::AddExpContext& add) {
+  const auto& terms = add.primary();
+  if (terms.empty()) {
+    throw std::runtime_error("[irgen] 空加法表达式");
+  }
+
+  ir::Value* acc = GenPrimary(*terms[0]);
+  for (size_t i = 1; i < terms.size(); ++i) {
+    ir::Value* rhs = GenPrimary(*terms[i]);
+    std::string name = ir::DefaultContext().NextTemp();
+    acc = builder_.CreateBinary(ir::Opcode::Add, acc, rhs, name);
+  }
+  return acc;
+}
+
+ir::Value* IRGenImpl::GenPrimary(SysYParser::PrimaryContext& primary) {
+  if (primary.Number()) {
+    return ir::DefaultContext().GetConstInt(std::stoi(primary.Number()->getText()));
+  }
+  if (primary.Ident()) {
+    const std::string name = primary.Ident()->getText();
+    auto it = locals_.find(name);
     if (it == locals_.end()) {
-      throw std::runtime_error("[irgen] 变量未找到: " + var->name);
+      throw std::runtime_error("[irgen] 变量未找到: " + name);
     }
-    std::string name = ir::DefaultContext().NextTemp();
-    return builder_.CreateLoad(it->second, name);
+    return builder_.CreateLoad(it->second, ir::DefaultContext().NextTemp());
   }
-  if (auto bin = dynamic_cast<const ast::BinaryExpr*>(&expr)) {
-    auto* lhs = GenExpr(*bin->lhs);
-    auto* rhs = GenExpr(*bin->rhs);
-    std::string name = ir::DefaultContext().NextTemp();
-    if (bin->op == ast::BinaryOp::Add) {
-      return builder_.CreateBinary(ir::Opcode::Add, lhs, rhs, name);
-    }
-    if (bin->op == ast::BinaryOp::Sub) {
-      // 当前子集只需要加法，减法复用 add 但保留分支，便于扩展
-      return builder_.CreateBinary(ir::Opcode::Add, lhs, rhs, name);
-    }
+  if (primary.exp()) {
+    return GenExpr(*primary.exp());
   }
-  throw std::runtime_error("[irgen] 暂不支持的表达式类型");
+  throw std::runtime_error("[irgen] 暂不支持的 primary 形式");
 }

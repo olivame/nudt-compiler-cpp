@@ -15,7 +15,7 @@ CLIOptions ParseCLI(int argc, char** argv) {
 
   if (argc <= 1) {
     throw std::runtime_error(
-        "用法: compiler [--help] [--emit-ast] [--emit-ir] [--emit-asm] [--ast-dot <file.dot>] <input.sy>");
+        "用法: compiler [--help] [--emit-parse-tree] [--emit-ir] [--emit-asm] <input.sy>");
   }
 
   for (int i = 1; i < argc; ++i) {
@@ -25,27 +25,20 @@ CLIOptions ParseCLI(int argc, char** argv) {
       return opt;
     }
 
-    if (std::strcmp(arg, "--ast-dot") == 0) {
-      if (i + 1 >= argc) {
-        throw std::runtime_error("参数错误: --ast-dot 需要一个输出路径");
-      }
-      opt.ast_dot_output = argv[++i];
-      continue;
-    }
-
-    if (std::strcmp(arg, "--emit-ast") == 0) {
+    if (std::strcmp(arg, "--emit-parse-tree") == 0) {
       if (!explicit_emit) {
-        opt.emit_ast = false;
+        opt.emit_parse_tree = false;
         opt.emit_ir = false;
+        opt.emit_asm = false;
         explicit_emit = true;
       }
-      opt.emit_ast = true;
+      opt.emit_parse_tree = true;
       continue;
     }
 
     if (std::strcmp(arg, "--emit-ir") == 0) {
       if (!explicit_emit) {
-        opt.emit_ast = false;
+        opt.emit_parse_tree = false;
         opt.emit_ir = false;
         opt.emit_asm = false;
         explicit_emit = true;
@@ -56,7 +49,7 @@ CLIOptions ParseCLI(int argc, char** argv) {
 
     if (std::strcmp(arg, "--emit-asm") == 0) {
       if (!explicit_emit) {
-        opt.emit_ast = false;
+        opt.emit_parse_tree = false;
         opt.emit_ir = false;
         opt.emit_asm = false;
         explicit_emit = true;
@@ -80,10 +73,9 @@ CLIOptions ParseCLI(int argc, char** argv) {
   if (opt.input.empty() && !opt.show_help) {
     throw std::runtime_error("缺少输入文件：请提供 <input.sy>（使用 --help 查看用法）");
   }
-  if (!opt.emit_ast && !opt.emit_ir && !opt.emit_asm &&
-      opt.ast_dot_output.empty()) {
+  if (!opt.emit_parse_tree && !opt.emit_ir && !opt.emit_asm) {
     throw std::runtime_error(
-        "未选择任何输出：请使用 --emit-ast / --emit-ir / --emit-asm（或使用 --ast-dot 导出图）");
+        "未选择任何输出：请使用 --emit-parse-tree / --emit-ir / --emit-asm");
   }
   return opt;
 }
