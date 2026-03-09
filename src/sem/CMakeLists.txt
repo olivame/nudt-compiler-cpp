@@ -6,5 +6,5 @@ add_library(sem STATIC
 
 target_link_libraries(sem PUBLIC
   build_options
-  ast
+  ${ANTLR4_RUNTIME_TARGET}
 )

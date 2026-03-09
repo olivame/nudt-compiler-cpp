@@ -1,11 +1,9 @@
-// 语义检查
+// 基于语法树的极简语义检查。
 #pragma once
 
-#include <memory>
+#include "SysYParser.h"
 
-namespace ast {
-struct CompUnit;
-}
-
-// 返回经过检查的 AST（当前直接返回原 AST）。
-std::shared_ptr<ast::CompUnit> RunSema(std::shared_ptr<ast::CompUnit> ast);
+// 目前仅检查：
+// - 变量先声明后使用
+// - 局部变量不允许重复定义
+void RunSema(SysYParser::CompUnitContext& comp_unit);

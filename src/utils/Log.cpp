@@ -14,7 +14,7 @@ void PrintHelp(std::ostream& os) {
      << "\n"
      << "选项:\n"
      << "  -h, --help        打印帮助信息并退出\n"
-     << "  --emit-parse-tree 仅在显式模式下启用 ANTLR 语法树输出\n"
+     << "  --emit-parse-tree 仅在显式模式下启用语法树输出\n"
      << "  --emit-ir         仅在显式模式下启用 IR 输出\n"
      << "  --emit-asm        仅在显式模式下启用 AArch64 汇编输出\n"
      << "\n"

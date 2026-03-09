@@ -3,6 +3,7 @@
 add_subdirectory(utils)
 add_subdirectory(ir)
 add_subdirectory(frontend)
+add_subdirectory(sem)
 add_subdirectory(irgen)
 add_subdirectory(mir)
 
@@ -11,6 +12,7 @@ add_executable(compiler
 )
 target_link_libraries(compiler PRIVATE
   frontend
+  sem
   irgen
   mir
   utils

@@ -1,5 +1,6 @@
 add_library(frontend STATIC
   AntlrDriver.cpp
+  SyntaxTreePrinter.cpp
 )
 
 target_link_libraries(frontend PUBLIC

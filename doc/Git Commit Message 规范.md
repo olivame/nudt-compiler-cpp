@@ -40,11 +40,10 @@
 
 | scope | 含义 |
 |---|---|
-| `frontend` | 前端（ANTLR 驱动、AST 构建入口等） |
-| `ast` | AST 相关 |
+| `frontend` | 前端（语法解析、语法树打印等） |
 | `sema` | 语义分析（符号表、常量求值等） |
 | `ir` | IR 核心结构 |
-| `irgen` | AST → IR 生成 |
+| `irgen` | 语法树 → IR 生成 |
 | `mir` | Machine IR（指令选择、寄存器分配、栈帧等） |
 | `backend` | 后端目标相关（如需要可细化 `aarch64`） |
 | `antlr` | 语法文件/ANTLR 相关 |

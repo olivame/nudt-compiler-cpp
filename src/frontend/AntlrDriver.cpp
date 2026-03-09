@@ -1,4 +1,4 @@
-// 调用 ANTLR 生成的 Lexer/Parser，返回 parse tree。
+// 调用前端解析流程，返回语法树。
 #include "frontend/AntlrDriver.h"
 
 #include <fstream>
