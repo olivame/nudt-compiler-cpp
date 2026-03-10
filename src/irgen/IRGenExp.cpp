@@ -13,6 +13,7 @@ ir::Value* IRGenImpl::GenExpr(SysYParser::ExpContext& expr) {
 }
 
 ir::Value* IRGenImpl::GenAddExpr(SysYParser::AddExpContext& add) {
+  // 当前表达式层次仍是最小实现，直接贴合 addExp -> primary 的语法形状。
   const auto& terms = add.primary();
   if (terms.empty()) {
     throw std::runtime_error("[irgen] 空加法表达式");

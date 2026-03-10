@@ -45,6 +45,7 @@ class IRGenImpl {
   ir::Module& module_;
   ir::Function* func_;
   ir::IRBuilder builder_;
+  // 当前只维护函数级局部变量表；若后续引入嵌套块作用域，需要改成作用域栈。
   std::unordered_map<std::string, ir::Value*> locals_;
 };
 

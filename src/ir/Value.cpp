@@ -5,8 +5,6 @@
 
 namespace ir {
 
-ConstantInt::ConstantInt(int v) : Value(Type::Int32(), ""), value_(v) {
-  set_name(std::to_string(v));
-}
+ConstantInt::ConstantInt(int v) : Value(Type::Int32(), ""), value_(v) {}
 
 }  // namespace ir
