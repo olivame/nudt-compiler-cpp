@@ -23,7 +23,7 @@ class Context {
   const std::shared_ptr<Type>& PtrInt32();
   // 去重创建 i32 常量。
   ConstantInt* GetConstInt(int v);
-  // 生成临时名称，如 %t0、%t1 ...
+ 
   std::string NextTemp();
 
  private:

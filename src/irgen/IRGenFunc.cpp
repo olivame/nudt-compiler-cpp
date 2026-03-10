@@ -19,8 +19,11 @@ void IRGenImpl::GenFuncDef(SysYParser::FuncDefContext& func) {
   if (!func.block()) {
     throw std::runtime_error("[irgen] 函数体为空");
   }
+  if (!func.Ident()) {
+    throw std::runtime_error("[irgen] 缺少函数名");
+  }
 
-  func_ = module_.CreateFunction("main", ir::Type::Int32());
+  func_ = module_.CreateFunction(func.Ident()->getText(), ir::Type::Int32());
   builder_.SetInsertPoint(func_->entry());
   locals_.clear();
 

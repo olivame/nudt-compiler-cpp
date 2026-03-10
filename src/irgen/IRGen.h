@@ -32,6 +32,8 @@ class IRGenImpl {
  private:
   void GenFuncDef(SysYParser::FuncDefContext& func);
   void GenBlock(SysYParser::BlockContext& block);
+  bool GenBlockItem(SysYParser::BlockItemContext& item);
+  void GenDecl(SysYParser::DeclContext& decl);
   bool GenStmt(SysYParser::StmtContext& stmt);
   void GenVarDecl(SysYParser::VarDeclContext& decl);
   void GenReturnStmt(SysYParser::ReturnStmtContext& ret);

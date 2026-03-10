@@ -10,16 +10,24 @@ compUnit
     ;
 
 funcDef
-    : Int Main L_PAREN R_PAREN block
+    : Int Ident L_PAREN R_PAREN block
     ;
 
 block
-    : L_BRACE stmt* R_BRACE
+    : L_BRACE blockItem* R_BRACE
+    ;
+
+blockItem
+    : decl
+    | stmt
+    ;
+
+decl
+    : varDecl
     ;
 
 stmt
-    : varDecl
-    | returnStmt
+    : returnStmt
     ;
 
 varDecl
@@ -46,7 +54,6 @@ primary
 
 Int     : 'int';
 Return  : 'return';
-Main    : 'main';
 
 AddOp   : '+';
 Assign  : '=';
