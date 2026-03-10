@@ -12,6 +12,10 @@ bool IsArithmeticType(const std::shared_ptr<Type>& ty) {
   return ty && ty->kind() == Type::Kind::Int32;
 }
 
+bool IsPtrInt32Type(const std::shared_ptr<Type>& ty) {
+  return ty && ty->kind() == Type::Kind::PtrInt32;
+}
+
 }  // namespace
 
 ConstantInt* IRBuilder::CreateConstInt(int v) {
@@ -54,6 +58,12 @@ LoadInst* IRBuilder::CreateLoad(Value* ptr, const std::string& name) {
   if (!insertBlock_) {
     throw std::runtime_error("IRBuilder 未设置插入点");
   }
+  if (!ptr) {
+    throw std::runtime_error("IRBuilder::CreateLoad 缺少 ptr");
+  }
+  if (!IsPtrInt32Type(ptr->type())) {
+    throw std::runtime_error("IRBuilder::CreateLoad 当前只支持从 i32* 加载");
+  }
   return insertBlock_->Append<LoadInst>(ptr, name);
 }
 
@@ -61,12 +71,27 @@ StoreInst* IRBuilder::CreateStore(Value* val, Value* ptr) {
   if (!insertBlock_) {
     throw std::runtime_error("IRBuilder 未设置插入点");
   }
+  if (!val) {
+    throw std::runtime_error("IRBuilder::CreateStore 缺少 val");
+  }
+  if (!ptr) {
+    throw std::runtime_error("IRBuilder::CreateStore 缺少 ptr");
+  }
+  if (!IsArithmeticType(val->type())) {
+    throw std::runtime_error("IRBuilder::CreateStore 当前只支持存储 i32");
+  }
+  if (!IsPtrInt32Type(ptr->type())) {
+    throw std::runtime_error("IRBuilder::CreateStore 当前只支持写入 i32*");
+  }
   return insertBlock_->Append<StoreInst>(val, ptr);
 }
 
 ReturnInst* IRBuilder::CreateRet(Value* v) {
   if (!insertBlock_) {
     throw std::runtime_error("IRBuilder 未设置插入点");
+  }
+  if (!v) {
+    throw std::runtime_error("IRBuilder::CreateRet 缺少返回值");
   }
   return insertBlock_->Append<ReturnInst>(v);
 }

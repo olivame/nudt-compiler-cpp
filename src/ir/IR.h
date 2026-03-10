@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -13,6 +14,7 @@ namespace ir {
 class Type;
 class ConstantInt;
 class Instruction;
+class BasicBlock;
 
 // IR 上下文：集中管理类型、常量等共享资源，便于复用与扩展。
 class Context {
@@ -82,9 +84,13 @@ class Instruction : public Value {
   Instruction(Opcode op, std::shared_ptr<Type> ty, std::string name = "")
       : Value(std::move(ty), std::move(name)), opcode_(op) {}
   Opcode opcode() const { return opcode_; }
+  bool IsTerminator() const { return opcode_ == Opcode::Ret; }
+  BasicBlock* parent() const { return parent_; }
+  void set_parent(BasicBlock* parent) { parent_ = parent; }
 
  private:
   Opcode opcode_;
+  BasicBlock* parent_ = nullptr;
 };
 
 class BinaryInst : public Instruction {
@@ -137,13 +143,21 @@ class BasicBlock {
  public:
   explicit BasicBlock(std::string name) : name_(std::move(name)) {}
   const std::string& name() const { return name_; }
+  bool HasTerminator() const {
+    return !instructions_.empty() && instructions_.back()->IsTerminator();
+  }
   const std::vector<std::unique_ptr<Instruction>>& instructions() const {
     return instructions_;
   }
   template <typename T, typename... Args>
   T* Append(Args&&... args) {
+    if (HasTerminator()) {
+      throw std::runtime_error("BasicBlock 已有 terminator，不能继续追加指令: " +
+                               name_);
+    }
     auto inst = std::make_unique<T>(std::forward<Args>(args)...);
     auto* ptr = inst.get();
+    ptr->set_parent(this);
     instructions_.push_back(std::move(inst));
     return ptr;
   }
@@ -157,11 +171,16 @@ class Function : public Value {
  public:
   // 允许显式指定返回类型，便于后续扩展多种函数签名。
   Function(std::string name, std::shared_ptr<Type> ret_type);
-  BasicBlock* entry() { return entry_.get(); }
-  const BasicBlock* entry() const { return entry_.get(); }
+  BasicBlock* CreateBlock(const std::string& name);
+  BasicBlock* entry() { return entry_; }
+  const BasicBlock* entry() const { return entry_; }
+  const std::vector<std::unique_ptr<BasicBlock>>& blocks() const {
+    return blocks_;
+  }
 
  private:
-  std::unique_ptr<BasicBlock> entry_;
+  BasicBlock* entry_ = nullptr;
+  std::vector<std::unique_ptr<BasicBlock>> blocks_;
 };
 
 class Module {

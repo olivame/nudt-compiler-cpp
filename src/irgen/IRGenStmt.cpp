@@ -6,10 +6,6 @@
 #include "ir/IR.h"
 
 bool IRGenImpl::GenStmt(SysYParser::StmtContext& stmt) {
-  if (stmt.varDecl()) {
-    GenVarDecl(*stmt.varDecl());
-    return false;
-  }
   if (stmt.returnStmt()) {
     GenReturnStmt(*stmt.returnStmt());
     return true;
