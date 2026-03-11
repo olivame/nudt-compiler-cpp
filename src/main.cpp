@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
       if (need_blank_line) {
         std::cout << "\n";
       }
-      printer.Print(*module);
+      printer.Print(*module, std::cout);
       need_blank_line = true;
     }
 

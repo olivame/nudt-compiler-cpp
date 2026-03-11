@@ -18,6 +18,7 @@ void Value::AddUser(Instruction* user) { users_.push_back(user); }
 
 const std::vector<Instruction*>& Value::users() const { return users_; }
 
-ConstantInt::ConstantInt(int v) : Value(Type::Int32(), ""), value_(v) {}
+ConstantInt::ConstantInt(std::shared_ptr<Type> ty, int v)
+    : Value(std::move(ty), ""), value_(v) {}
 
 }  // namespace ir
