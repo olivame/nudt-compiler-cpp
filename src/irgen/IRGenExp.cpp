@@ -4,10 +4,11 @@
 
 #include "SysYParser.h"
 #include "ir/IR.h"
+#include "utils/Log.h"
 
 ir::Value* IRGenImpl::GenExpr(SysYParser::ExpContext& expr) {
   if (!expr.addExp()) {
-    throw std::runtime_error("[irgen] 非法表达式");
+    throw std::runtime_error(FormatError("irgen", "非法表达式"));
   }
   return GenAddExpr(*expr.addExp());
 }
@@ -16,7 +17,7 @@ ir::Value* IRGenImpl::GenAddExpr(SysYParser::AddExpContext& add) {
   // 当前表达式层次仍是最小实现，直接贴合 addExp -> primary 的语法形状。
   const auto& terms = add.primary();
   if (terms.empty()) {
-    throw std::runtime_error("[irgen] 空加法表达式");
+    throw std::runtime_error(FormatError("irgen", "空加法表达式"));
   }
 
   ir::Value* acc = GenPrimary(*terms[0]);
@@ -36,12 +37,12 @@ ir::Value* IRGenImpl::GenPrimary(SysYParser::PrimaryContext& primary) {
     const std::string name = primary.Ident()->getText();
     auto it = locals_.find(name);
     if (it == locals_.end()) {
-      throw std::runtime_error("[irgen] 变量未找到: " + name);
+      throw std::runtime_error(FormatError("irgen", "变量未找到: " + name));
     }
     return builder_.CreateLoad(it->second, ir::DefaultContext().NextTemp());
   }
   if (primary.exp()) {
     return GenExpr(*primary.exp());
   }
-  throw std::runtime_error("[irgen] 暂不支持的 primary 形式");
+  throw std::runtime_error(FormatError("irgen", "暂不支持的表达式形式"));
 }
