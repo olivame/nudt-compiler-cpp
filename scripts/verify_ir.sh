@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ./scripts/verify_ir_with_llvm.sh test/test_case/simple_add.sy --run
+# ./scripts/verify_ir.sh test/test_case/simple_add.sy --run
 
 set -euo pipefail
 
@@ -9,7 +9,7 @@ if [[ $# -lt 1 || $# -gt 3 ]]; then
 fi
 
 input=$1
-out_dir="out/ir"
+out_dir="test/test_result/ir"
 run_exec=false
 
 shift
@@ -53,7 +53,7 @@ if [[ "$run_exec" == true ]]; then
     exit 1
   fi
   obj="$out_dir/$stem.o"
-  exe="$out_dir/$stem.exe"
+  exe="$out_dir/$stem"
   llc -filetype=obj "$out_file" -o "$obj"
   clang "$obj" -o "$exe"
   echo "运行 $exe ..."

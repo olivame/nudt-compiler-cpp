@@ -8,7 +8,7 @@ if [[ $# -lt 1 || $# -gt 3 ]]; then
 fi
 
 input=$1
-out_dir="out/asm"
+out_dir="test/test_result/asm"
 run_exec=false
 
 shift
@@ -44,7 +44,7 @@ mkdir -p "$out_dir"
 base=$(basename "$input")
 stem=${base%.sy}
 asm_file="$out_dir/$stem.s"
-exe="$out_dir/$stem.exe"
+exe="$out_dir/$stem"
 
 "$compiler" --emit-asm "$input" > "$asm_file"
 echo "汇编已生成: $asm_file"

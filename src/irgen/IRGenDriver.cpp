@@ -1,10 +1,10 @@
 #include "irgen/IRGen.h"
 
 #include <memory>
-#include <stdexcept>
 
 #include "SysYParser.h"
 #include "ir/IR.h"
+#include "utils/Log.h"
 
 std::unique_ptr<ir::Module> GenerateIR(SysYParser::CompUnitContext& tree,
                                        const SemanticContext& sema) {

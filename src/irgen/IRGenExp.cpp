@@ -4,10 +4,11 @@
 
 #include "SysYParser.h"
 #include "ir/IR.h"
+#include "utils/Log.h"
 
 ir::Value* IRGenImpl::GenExpr(SysYParser::ExpContext& expr) {
   if (!expr.addExp()) {
-    throw std::runtime_error("[irgen] 非法表达式");
+    throw std::runtime_error(FormatError("irgen", "非法表达式"));
   }
   return GenAddExpr(*expr.addExp());
 }
@@ -16,7 +17,7 @@ ir::Value* IRGenImpl::GenAddExpr(SysYParser::AddExpContext& add) {
   // 当前表达式层次仍是最小实现，直接贴合 addExp -> primary 的语法形状。
   const auto& terms = add.primary();
   if (terms.empty()) {
-    throw std::runtime_error("[irgen] 空加法表达式");
+    throw std::runtime_error(FormatError("irgen", "空加法表达式"));
   }
 
   ir::Value* acc = GenPrimary(*terms[0]);
@@ -35,18 +36,20 @@ ir::Value* IRGenImpl::GenPrimary(SysYParser::PrimaryContext& primary) {
   if (primary.Ident()) {
     auto* decl = sema_.ResolveVarUse(&primary);
     if (!decl) {
-      throw std::runtime_error("[irgen] 变量使用缺少语义绑定: " +
-                               primary.Ident()->getText());
+      throw std::runtime_error(
+          FormatError("irgen",
+                      "变量使用缺少语义绑定: " + primary.Ident()->getText()));
     }
     auto it = storage_map_.find(decl);
     if (it == storage_map_.end()) {
-      throw std::runtime_error("[irgen] 变量声明缺少存储槽位: " +
-                               primary.Ident()->getText());
+      throw std::runtime_error(
+          FormatError("irgen",
+                      "变量声明缺少存储槽位: " + primary.Ident()->getText()));
     }
     return builder_.CreateLoad(it->second, module_.context().NextTemp());
   }
   if (primary.exp()) {
     return GenExpr(*primary.exp());
   }
-  throw std::runtime_error("[irgen] 暂不支持的 primary 形式");
+  throw std::runtime_error(FormatError("irgen", "暂不支持的表达式形式"));
 }
