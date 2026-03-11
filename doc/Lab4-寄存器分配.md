@@ -61,7 +61,7 @@ Lab4 的目标是在 Lab3 示例基础上，把“固定寄存器 + 栈槽”的
    - `src/mir/MIRBasicBlock.cpp`（当需要扩展基本块级活跃性或辅助接口时）
    - `src/main.cpp`（当需要调整后端阶段行为时）
    - `src/utils/CLI.cpp`（当需要扩展后端调试相关命令行选项时）
-   - `scripts/verify_asm_with_qemu.sh`（当需要扩展统一验证脚本时）
+   - `scripts/verify_asm.sh`（当需要扩展统一验证脚本时）
 
 ## 5. 当前最小示例实现说明
 
@@ -138,7 +138,7 @@ cmake --build build -j "$(nproc)"
 推荐继续使用统一脚本验证 “源码 -> 汇编 -> 可执行程序” 整体链路，用于做最小回归：
 
 ```bash
-./scripts/verify_asm_with_qemu.sh test/test_case/simple_add.sy out/asm --run
+./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
 建议在功能回归之外，再观察优化前后汇编输出差异。可按自己的实现方式保留调试日志、优化开关，或直接对比生成的汇编文本，重点关注：

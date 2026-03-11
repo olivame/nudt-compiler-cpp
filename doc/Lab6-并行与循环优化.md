@@ -157,8 +157,8 @@ cmake --build build -j "$(nproc)"
 ### 9.1 功能回归
 
 ```bash
-./scripts/verify_ir_with_llvm.sh test/test_case/simple_add.sy out/ir --run
-./scripts/verify_asm_with_qemu.sh test/test_case/simple_add.sy out/asm --run
+./scripts/verify_ir.sh test/test_case/simple_add.sy test/test_result/ir --run
+./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
 ### 9.2 优化效果对比（示例）
@@ -170,5 +170,3 @@ cmake --build build -j "$(nproc)"
 ```
 
 ---
-
-

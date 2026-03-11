@@ -49,7 +49,7 @@ Lab3 的目标是在该示例基础上扩展后端语义覆盖范围，逐步把
 2. 视实现需要可能修改
    - `src/main.cpp`（当需要调整输出阶段行为时）
    - `src/utils/CLI.cpp`（当需要扩展后端相关命令行选项时）
-   - `scripts/verify_asm_with_qemu.sh`（当需要扩展统一验证脚本时）
+   - `scripts/verify_asm.sh`（当需要扩展统一验证脚本时）
 
 ## 5. 当前最小示例实现说明
 
@@ -82,7 +82,7 @@ cmake --build build -j "$(nproc)"
 推荐使用统一脚本验证 “源码 -> 汇编 -> 可执行程序” 整体链路，用于验证后端代码生成的正确性：
 
 ```bash
-./scripts/verify_asm_with_qemu.sh test/test_case/simple_add.sy out/asm --run
+./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
 若最终输出 `退出码: 3`，说明当前最小子集示例 `return a + b` 的完整后端链路已经跑通。
