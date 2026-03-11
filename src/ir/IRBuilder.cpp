@@ -18,6 +18,12 @@ bool IsPtrInt32Type(const std::shared_ptr<Type>& ty) {
 
 }  // namespace
 
+IRBuilder::IRBuilder(BasicBlock* bb) : insertBlock_(bb) {}
+
+void IRBuilder::SetInsertPoint(BasicBlock* bb) { insertBlock_ = bb; }
+
+BasicBlock* IRBuilder::GetInsertBlock() const { return insertBlock_; }
+
 ConstantInt* IRBuilder::CreateConstInt(int v) {
   // 常量不需要挂在基本块里，由 Context 负责去重与生命周期。
   return DefaultContext().GetConstInt(v);
@@ -45,6 +51,11 @@ BinaryInst* IRBuilder::CreateBinary(Opcode op, Value* lhs, Value* rhs,
     throw std::runtime_error("IRBuilder::CreateBinary 当前只支持 i32 二元运算");
   }
   return insertBlock_->Append<BinaryInst>(op, lhs->type(), lhs, rhs, name);
+}
+
+BinaryInst* IRBuilder::CreateAdd(Value* lhs, Value* rhs,
+                                 const std::string& name) {
+  return CreateBinary(Opcode::Add, lhs, rhs, name);
 }
 
 AllocaInst* IRBuilder::CreateAllocaI32(const std::string& name) {

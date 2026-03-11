@@ -33,10 +33,15 @@ ir::Value* IRGenImpl::GenPrimary(SysYParser::PrimaryContext& primary) {
     return ir::DefaultContext().GetConstInt(std::stoi(primary.Number()->getText()));
   }
   if (primary.Ident()) {
-    const std::string name = primary.Ident()->getText();
-    auto it = locals_.find(name);
-    if (it == locals_.end()) {
-      throw std::runtime_error("[irgen] 变量未找到: " + name);
+    auto* decl = sema_.ResolveVarUse(&primary);
+    if (!decl) {
+      throw std::runtime_error("[irgen] 变量使用缺少语义绑定: " +
+                               primary.Ident()->getText());
+    }
+    auto it = storage_map_.find(decl);
+    if (it == storage_map_.end()) {
+      throw std::runtime_error("[irgen] 变量声明缺少存储槽位: " +
+                               primary.Ident()->getText());
     }
     return builder_.CreateLoad(it->second, ir::DefaultContext().NextTemp());
   }

@@ -6,6 +6,10 @@
 
 namespace ir {
 
+Type::Type(Kind k) : kind_(k) {}
+
+Type::Kind Type::kind() const { return kind_; }
+
 std::shared_ptr<Type> Type::Void() { return DefaultContext().Void(); }
 
 std::shared_ptr<Type> Type::Int32() { return DefaultContext().Int32(); }

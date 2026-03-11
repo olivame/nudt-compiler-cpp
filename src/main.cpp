@@ -30,9 +30,9 @@ int main(int argc, char** argv) {
     if (!comp_unit) {
       throw std::runtime_error("[main] 语法树根节点不是 compUnit");
     }
-    RunSema(*comp_unit);
+    auto sema = RunSema(*comp_unit);
 
-    auto module = GenerateIR(antlr.tree);
+    auto module = GenerateIR(*comp_unit, sema);
     if (opts.emit_ir) {
       ir::IRPrinter printer;
       if (need_blank_line) {

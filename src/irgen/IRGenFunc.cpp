@@ -19,8 +19,8 @@ void VerifyFunctionStructure(const ir::Function& func) {
 
 }  // namespace
 
-IRGenImpl::IRGenImpl(ir::Module& module)
-    : module_(module), func_(nullptr), builder_(nullptr) {}
+IRGenImpl::IRGenImpl(ir::Module& module, const SemanticContext& sema)
+    : module_(module), sema_(sema), func_(nullptr), builder_(nullptr) {}
 
 void IRGenImpl::Gen(SysYParser::CompUnitContext& cu) {
   if (!cu.funcDef()) {
@@ -39,7 +39,7 @@ void IRGenImpl::GenFuncDef(SysYParser::FuncDefContext& func) {
 
   func_ = module_.CreateFunction(func.Ident()->getText(), ir::Type::Int32());
   builder_.SetInsertPoint(func_->entry());
-  locals_.clear();
+  storage_map_.clear();
 
   GenBlock(*func.block());
   // 语义正确性主要由 sema 保证，这里只兜底检查 IR 结构是否合法。

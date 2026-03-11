@@ -36,12 +36,11 @@ void IRGenImpl::GenDecl(SysYParser::DeclContext& decl) {
 }
 
 void IRGenImpl::GenVarDecl(SysYParser::VarDeclContext& decl) {
-  const std::string name = decl.Ident()->getText();
-  if (locals_.find(name) != locals_.end()) {
-    throw std::runtime_error("[irgen] 重复定义变量: " + name);
+  if (storage_map_.find(&decl) != storage_map_.end()) {
+    throw std::runtime_error("[irgen] 声明重复生成存储槽位");
   }
   auto* slot = builder_.CreateAllocaI32(ir::DefaultContext().NextTemp());
-  locals_[name] = slot;
+  storage_map_[&decl] = slot;
 
   ir::Value* init = nullptr;
   if (decl.exp()) {

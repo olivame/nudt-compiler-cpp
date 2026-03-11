@@ -12,4 +12,8 @@ Function* Module::CreateFunction(const std::string& name,
   return functions_.back().get();
 }
 
+const std::vector<std::unique_ptr<Function>>& Module::functions() const {
+  return functions_;
+}
+
 }  // namespace ir
