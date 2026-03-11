@@ -1,4 +1,4 @@
-// 基于语法树的极简语义检查与名称绑定。
+// 基于语法树的语义检查与名称绑定。
 #pragma once
 
 #include <unordered_map>

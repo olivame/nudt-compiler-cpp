@@ -1,4 +1,4 @@
-// 将语法树翻译为极简 IR。
+// 将语法树翻译为 IR。
 // 实现拆分在 IRGenFunc/IRGenStmt/IRGenExp/IRGenDecl。
 
 #pragma once
@@ -10,12 +10,6 @@
 #include "SysYParser.h"
 #include "ir/IR.h"
 #include "sem/Sema.h"
-
-namespace antlr4 {
-namespace tree {
-class ParseTree;
-}
-}  // namespace antlr4
 
 namespace ir {
 class Module;

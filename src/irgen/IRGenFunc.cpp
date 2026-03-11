@@ -41,8 +41,7 @@ void IRGenImpl::GenFuncDef(SysYParser::FuncDefContext& func) {
   }
 
   func_ = module_.CreateFunction(
-      func.Ident()->getText(),
-      std::make_shared<ir::Type>(ir::Type::Kind::Int32));
+      func.Ident()->getText(), module_.context().Int32());
   builder_.SetInsertPoint(func_->entry());
   storage_map_.clear();
 
