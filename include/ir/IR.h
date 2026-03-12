@@ -28,7 +28,7 @@ class Context {
   const std::shared_ptr<Type>& PtrInt32();
   // 去重创建 i32 常量。
   ConstantInt* GetConstInt(int v);
- 
+
   std::string NextTemp();
 
  private:
