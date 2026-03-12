@@ -3,6 +3,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "utils/Log.h"
+
 namespace mir {
 
 MachineFunction::MachineFunction(std::string name)
@@ -16,14 +18,14 @@ int MachineFunction::CreateFrameIndex(int size) {
 
 FrameSlot& MachineFunction::frame_slot(int index) {
   if (index < 0 || index >= static_cast<int>(frame_slots_.size())) {
-    throw std::runtime_error("非法 FrameIndex");
+    throw std::runtime_error(FormatError("mir", "非法 FrameIndex"));
   }
   return frame_slots_[index];
 }
 
 const FrameSlot& MachineFunction::frame_slot(int index) const {
   if (index < 0 || index >= static_cast<int>(frame_slots_.size())) {
-    throw std::runtime_error("非法 FrameIndex");
+    throw std::runtime_error(FormatError("mir", "非法 FrameIndex"));
   }
   return frame_slots_[index];
 }

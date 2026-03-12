@@ -3,13 +3,15 @@
 #include <ostream>
 #include <stdexcept>
 
+#include "utils/Log.h"
+
 namespace mir {
 namespace {
 
 const FrameSlot& GetFrameSlot(const MachineFunction& function,
                               const Operand& operand) {
   if (operand.kind() != Operand::Kind::FrameIndex) {
-    throw std::runtime_error("期望 FrameIndex 操作数");
+    throw std::runtime_error(FormatError("mir", "期望 FrameIndex 操作数"));
   }
   return function.frame_slot(operand.frame_index());
 }

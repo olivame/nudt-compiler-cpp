@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include "utils/Log.h"
+
 namespace mir {
 
 const char* PhysRegName(PhysReg reg) {
@@ -19,7 +21,7 @@ const char* PhysRegName(PhysReg reg) {
     case PhysReg::SP:
       return "sp";
   }
-  throw std::runtime_error("未知物理寄存器");
+  throw std::runtime_error(FormatError("mir", "未知物理寄存器"));
 }
 
 }  // namespace mir
