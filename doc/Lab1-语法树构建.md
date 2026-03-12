@@ -14,12 +14,13 @@ Lab1 聚焦前端第一步：词法/语法分析。
 2. 通过构建流程重新生成 Lexer/Parser。
 3. 让更多合法 SysY 程序可以被解析通过（不再仅限当前最小样例）。
 
-## 3. Lab1 需要补充的内容
+## 3. 相关文件
 
-1. 需要修改的文件
-   - `src/antlr4/SysY.g4`：补全文法规则。
-   - `src/frontend/AntlrDriver.cpp`：解析入口与错误处理。
-   - `src/frontend/SyntaxTreePrinter.cpp`：语法树打印逻辑（用于调试验证）。
+以下文件与本实验内容相关，建议优先阅读。
+
+- `src/antlr4/SysY.g4`
+- `src/frontend/AntlrDriver.cpp`
+- `src/frontend/SyntaxTreePrinter.cpp`
 
 ## 4. 当前示例实现说明
 
