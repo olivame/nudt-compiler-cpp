@@ -31,7 +31,7 @@ Lab3 的目标是在该示例基础上扩展后端语义覆盖范围，逐步把
 
 3. 入口流程
    - `src/main.cpp`
-   - `src/utils/CLI.h`
+   - `include/utils/CLI.h`
    - `src/utils/CLI.cpp`
 
 ## 4. Lab3 需要补充的内容

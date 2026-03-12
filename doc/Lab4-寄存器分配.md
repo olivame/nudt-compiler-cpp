@@ -40,7 +40,7 @@ Lab4 的目标是在 Lab3 示例基础上，把“固定寄存器 + 栈槽”的
 
 4. 入口流程
    - `src/main.cpp`
-   - `src/utils/CLI.h`
+   - `include/utils/CLI.h`
    - `src/utils/CLI.cpp`
 
 ## 4. Lab4 需要补充的内容

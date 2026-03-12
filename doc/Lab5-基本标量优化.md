@@ -112,7 +112,7 @@ use-def（或 def-use）描述的是“值在哪里被定义、又在哪里被�
 ## 5. 当前代码框架（与 Lab5 相关）
 
 1. IR 核心
-   - `src/ir/IR.h`
+   - `include/ir/IR.h`
    - `src/ir/Instruction.cpp`
    - `src/ir/BasicBlock.cpp`
    - `src/ir/Function.cpp`
@@ -145,7 +145,7 @@ use-def（或 def-use）描述的是“值在哪里被定义、又在哪里被�
    - `src/ir/passes/PassManager.cpp`
 
 2. 视实现需要可能修改
-   - `src/ir/IR.h`、`src/ir/Instruction.cpp`（补充副作用/可删除性信息）
+   - `include/ir/IR.h`、`src/ir/Instruction.cpp`（补充副作用/可删除性信息）
    - `src/ir/IRPrinter.cpp`（调试输出增强）
    - `src/ir/analysis/DominatorTree.cpp`、`src/ir/analysis/LoopInfo.cpp`（辅助分析）
    - `src/ir/Value.cpp`（若补充 use-def 关系）
