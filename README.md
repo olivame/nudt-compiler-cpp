@@ -94,4 +94,5 @@ cmake --build build -j "$(nproc)"
 ./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
-如果最终看到 `输出匹配: test/test_case/simple_add.out`，说明当前最小子集示例 `return a + b` 的完整链路已经跑通。
+如果最终看到 `输出匹配: test/test_case/simple_add.out`，说明当前示例用例 `return a + b` 的完整链路已经跑通。
+但这条命令只适合做单个用例检查。完成对应实验后，不能只停留在 `simple_add`，还应覆盖 `test/test_case` 下全部测试用例；如有需要，也可以自行编写批量测试脚本统一执行。

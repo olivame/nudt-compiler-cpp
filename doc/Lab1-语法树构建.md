@@ -57,7 +57,7 @@ java -jar third_party/antlr-4.13.2-complete.jar \
 ## 6. Lab1 测试建议
 
 
-按提供的测试输入回归验证：
+先用单个样例检查语法树输出是否基本正常：
 
 1. 运行 `./build/bin/compiler --emit-parse-tree <case.sy>` 检查解析是否成功。
 2. 出现报错时优先回查 `SysY.g4` 逻辑。
@@ -67,6 +67,8 @@ java -jar third_party/antlr-4.13.2-complete.jar \
 # 仅输出语法树
 ./build/bin/compiler --emit-parse-tree test/test_case/simple_add.sy
 ```
+
+但最终不能只检查 `simple_add`。完成 Lab1 后，应至少对 `test/test_case` 下全部 `.sy` 用例逐个验证解析是否成功；如有需要，也可以自行编写批量测试脚本统一执行。
 
 ## 7. 关于 AST 的建议
 

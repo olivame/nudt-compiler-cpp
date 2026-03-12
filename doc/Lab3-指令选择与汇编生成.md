@@ -73,7 +73,7 @@ cmake --build build -j "$(nproc)"
 
 ## 7. Lab3 验证方式
 
-项目编译后按提供测试输入回归：
+可先用单个样例检查汇编输出是否基本正确：
 
 ```bash
 ./build/bin/compiler --emit-asm test/test_case/simple_add.sy
@@ -85,4 +85,5 @@ cmake --build build -j "$(nproc)"
 ./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
-若最终输出 `输出匹配: test/test_case/simple_add.out`，说明当前最小子集示例 `return a + b` 的完整后端链路已经跑通。
+若最终输出 `输出匹配: test/test_case/simple_add.out`，说明当前示例用例 `return a + b` 的完整后端链路已经跑通。
+但最终不能只检查 `simple_add`。完成 Lab3 后，应对 `test/test_case` 下全部测试用例逐个回归，确认代码生成结果能够通过统一验证；如有需要，也可以自行编写批量测试脚本统一执行。

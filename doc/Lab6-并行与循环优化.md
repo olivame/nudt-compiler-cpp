@@ -163,6 +163,8 @@ cmake --build build -j "$(nproc)"
 
 `--run` 模式下脚本会自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对。
 
+完成 Lab6 后，不能只检查 `simple_add` 这类单个样例，而应对 `test/test_case` 下全部测试用例逐个回归；如有需要，也可以自行编写批量测试脚本统一执行。
+
 ### 9.2 优化效果对比（示例）
 
 ```bash
@@ -170,5 +172,7 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --emit-ir test/test_case/simple_add.sy
 ./build/bin/compiler --emit-asm test/test_case/simple_add.sy
 ```
+
+这里的 `simple_add` 只用于展示如何观察单个样例的输出差异；实际评估优化效果时，仍应结合更多测试用例，必要时覆盖全部测试集。
 
 ---

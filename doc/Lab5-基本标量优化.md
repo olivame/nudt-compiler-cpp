@@ -207,6 +207,8 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --emit-ir test/test_case/simple_add.sy
 ```
 
+这条命令只适合先观察单个样例的 IR 形态。完成 Lab5 后，不能只检查 `simple_add`，还应覆盖 `test/test_case` 下全部测试用例。
+
 ### 8.2 语义回归
 
  ```bash
@@ -215,5 +217,6 @@ cmake --build build -j "$(nproc)"
  ```
 
 目标：脚本自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对，确保优化后程序行为与优化前保持一致。
+完成 Lab5 后，应对 `test/test_case` 下全部测试用例逐个回归；如有需要，也可以自行编写批量测试脚本统一执行。
 
 ---
