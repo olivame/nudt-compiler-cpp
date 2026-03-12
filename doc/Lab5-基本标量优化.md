@@ -209,11 +209,11 @@ cmake --build build -j "$(nproc)"
 
 ### 8.2 语义回归
 
-```bash
+ ```bash
 ./scripts/verify_ir.sh test/test_case/simple_add.sy test/test_result/ir --run
 ./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
-```
+ ```
 
-目标：优化后程序行为与优化前保持一致。
+目标：脚本自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对，确保优化后程序行为与优化前保持一致。
 
 ---

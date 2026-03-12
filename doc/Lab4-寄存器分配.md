@@ -135,7 +135,7 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --emit-asm test/test_case/simple_add.sy
 ```
 
-推荐继续使用统一脚本验证 “源码 -> 汇编 -> 可执行程序” 整体链路，用于做最小回归：
+推荐继续使用统一脚本验证 “源码 -> 汇编 -> 可执行程序” 整体链路。`--run` 模式下会自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对，用于做最小回归：
 
 ```bash
 ./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run

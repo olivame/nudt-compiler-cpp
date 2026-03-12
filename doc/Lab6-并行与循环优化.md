@@ -161,6 +161,8 @@ cmake --build build -j "$(nproc)"
 ./scripts/verify_asm.sh test/test_case/simple_add.sy test/test_result/asm --run
 ```
 
+`--run` 模式下脚本会自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对。
+
 ### 9.2 优化效果对比（示例）
 
 ```bash

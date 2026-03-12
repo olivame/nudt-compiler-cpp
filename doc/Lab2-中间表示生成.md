@@ -81,7 +81,7 @@ cmake --build build -j "$(nproc)"
 ./build/bin/compiler --emit-parse-tree test/test_case/simple_add.sy
 ```
 
-推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路，用于验证 IR 的正确性：
+推荐使用统一脚本验证 “IR -> LLVM 后端 -> 可执行程序” 整体链路。`--run` 模式下会自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对，用于验证 IR 的正确性：
 
 
 ```bash
