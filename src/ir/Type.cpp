@@ -5,7 +5,7 @@ namespace ir {
 
 Type::Type(Kind k) : kind_(k) {}
 
-Type::Kind Type::kind() const { return kind_; }
+Type::Kind Type::GetKind() const { return kind_; }
 
 bool Type::IsVoid() const { return kind_ == Kind::Void; }
 

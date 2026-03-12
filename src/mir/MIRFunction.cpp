@@ -16,14 +16,14 @@ int MachineFunction::CreateFrameIndex(int size) {
   return index;
 }
 
-FrameSlot& MachineFunction::frame_slot(int index) {
+FrameSlot& MachineFunction::GetFrameSlot(int index) {
   if (index < 0 || index >= static_cast<int>(frame_slots_.size())) {
     throw std::runtime_error(FormatError("mir", "非法 FrameIndex"));
   }
   return frame_slots_[index];
 }
 
-const FrameSlot& MachineFunction::frame_slot(int index) const {
+const FrameSlot& MachineFunction::GetFrameSlot(int index) const {
   if (index < 0 || index >= static_cast<int>(frame_slots_.size())) {
     throw std::runtime_error(FormatError("mir", "非法 FrameIndex"));
   }

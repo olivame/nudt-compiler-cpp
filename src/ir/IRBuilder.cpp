@@ -10,11 +10,11 @@
 
 namespace ir {
 IRBuilder::IRBuilder(Context& ctx, BasicBlock* bb)
-    : ctx_(ctx), insertBlock_(bb) {}
+    : ctx_(ctx), insert_block_(bb) {}
 
-void IRBuilder::SetInsertPoint(BasicBlock* bb) { insertBlock_ = bb; }
+void IRBuilder::SetInsertPoint(BasicBlock* bb) { insert_block_ = bb; }
 
-BasicBlock* IRBuilder::GetInsertBlock() const { return insertBlock_; }
+BasicBlock* IRBuilder::GetInsertBlock() const { return insert_block_; }
 
 ConstantInt* IRBuilder::CreateConstInt(int v) {
   // 常量不需要挂在基本块里，由 Context 负责去重与生命周期。
@@ -23,7 +23,7 @@ ConstantInt* IRBuilder::CreateConstInt(int v) {
 
 BinaryInst* IRBuilder::CreateBinary(Opcode op, Value* lhs, Value* rhs,
                                     const std::string& name) {
-  if (!insertBlock_) {
+  if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
   if (!lhs) {
@@ -34,7 +34,7 @@ BinaryInst* IRBuilder::CreateBinary(Opcode op, Value* lhs, Value* rhs,
     throw std::runtime_error(
         FormatError("ir", "IRBuilder::CreateBinary 缺少 rhs"));
   }
-  return insertBlock_->Append<BinaryInst>(op, lhs->type(), lhs, rhs, name);
+  return insert_block_->Append<BinaryInst>(op, lhs->GetType(), lhs, rhs, name);
 }
 
 BinaryInst* IRBuilder::CreateAdd(Value* lhs, Value* rhs,
@@ -43,25 +43,25 @@ BinaryInst* IRBuilder::CreateAdd(Value* lhs, Value* rhs,
 }
 
 AllocaInst* IRBuilder::CreateAllocaI32(const std::string& name) {
-  if (!insertBlock_) {
+  if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
-  return insertBlock_->Append<AllocaInst>(ctx_.PtrInt32(), name);
+  return insert_block_->Append<AllocaInst>(ctx_.PtrInt32(), name);
 }
 
 LoadInst* IRBuilder::CreateLoad(Value* ptr, const std::string& name) {
-  if (!insertBlock_) {
+  if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
   if (!ptr) {
     throw std::runtime_error(
         FormatError("ir", "IRBuilder::CreateLoad 缺少 ptr"));
   }
-  return insertBlock_->Append<LoadInst>(ctx_.Int32(), ptr, name);
+  return insert_block_->Append<LoadInst>(ctx_.Int32(), ptr, name);
 }
 
 StoreInst* IRBuilder::CreateStore(Value* val, Value* ptr) {
-  if (!insertBlock_) {
+  if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
   if (!val) {
@@ -72,18 +72,18 @@ StoreInst* IRBuilder::CreateStore(Value* val, Value* ptr) {
     throw std::runtime_error(
         FormatError("ir", "IRBuilder::CreateStore 缺少 ptr"));
   }
-  return insertBlock_->Append<StoreInst>(ctx_.Void(), val, ptr);
+  return insert_block_->Append<StoreInst>(ctx_.Void(), val, ptr);
 }
 
 ReturnInst* IRBuilder::CreateRet(Value* v) {
-  if (!insertBlock_) {
+  if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
   if (!v) {
     throw std::runtime_error(
         FormatError("ir", "IRBuilder::CreateRet 缺少返回值"));
   }
-  return insertBlock_->Append<ReturnInst>(ctx_.Void(), v);
+  return insert_block_->Append<ReturnInst>(ctx_.Void(), v);
 }
 
 }  // namespace ir

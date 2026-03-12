@@ -10,11 +10,11 @@ namespace {
 
 void VerifyFunctionStructure(const ir::Function& func) {
   // 当前 IRGen 仍是单入口、顺序生成；这里在生成结束后补一层块终结校验。
-  for (const auto& bb : func.blocks()) {
+  for (const auto& bb : func.GetBlocks()) {
     if (!bb || !bb->HasTerminator()) {
       throw std::runtime_error(
           FormatError("irgen", "基本块未正确终结: " +
-                                   (bb ? bb->name() : std::string("<null>"))));
+                                   (bb ? bb->GetName() : std::string("<null>"))));
     }
   }
 }
@@ -25,7 +25,7 @@ IRGenImpl::IRGenImpl(ir::Module& module, const SemanticContext& sema)
     : module_(module),
       sema_(sema),
       func_(nullptr),
-      builder_(module.context(), nullptr) {}
+      builder_(module.GetContext(), nullptr) {}
 
 void IRGenImpl::Gen(SysYParser::CompUnitContext& cu) {
   if (!cu.funcDef()) {
@@ -43,8 +43,8 @@ void IRGenImpl::GenFuncDef(SysYParser::FuncDefContext& func) {
   }
 
   func_ = module_.CreateFunction(
-      func.Ident()->getText(), module_.context().Int32());
-  builder_.SetInsertPoint(func_->entry());
+      func.Ident()->getText(), module_.GetContext().Int32());
+  builder_.SetInsertPoint(func_->GetEntry());
   storage_map_.clear();
 
   GenBlock(*func.block());

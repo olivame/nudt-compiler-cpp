@@ -23,7 +23,7 @@ ir::Value* IRGenImpl::GenAddExpr(SysYParser::AddExpContext& add) {
   ir::Value* acc = GenPrimary(*terms[0]);
   for (size_t i = 1; i < terms.size(); ++i) {
     ir::Value* rhs = GenPrimary(*terms[i]);
-    std::string name = module_.context().NextTemp();
+    std::string name = module_.GetContext().NextTemp();
     acc = builder_.CreateBinary(ir::Opcode::Add, acc, rhs, name);
   }
   return acc;
@@ -46,7 +46,7 @@ ir::Value* IRGenImpl::GenPrimary(SysYParser::PrimaryContext& primary) {
           FormatError("irgen",
                       "变量声明缺少存储槽位: " + primary.Ident()->getText()));
     }
-    return builder_.CreateLoad(it->second, module_.context().NextTemp());
+    return builder_.CreateLoad(it->second, module_.GetContext().NextTemp());
   }
   if (primary.exp()) {
     return GenExpr(*primary.exp());

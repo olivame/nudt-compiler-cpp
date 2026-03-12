@@ -40,7 +40,7 @@ void IRGenImpl::GenVarDecl(SysYParser::VarDeclContext& decl) {
   if (storage_map_.find(&decl) != storage_map_.end()) {
     throw std::runtime_error(FormatError("irgen", "声明重复生成存储槽位"));
   }
-  auto* slot = builder_.CreateAllocaI32(module_.context().NextTemp());
+  auto* slot = builder_.CreateAllocaI32(module_.GetContext().NextTemp());
   storage_map_[&decl] = slot;
 
   ir::Value* init = nullptr;
