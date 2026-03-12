@@ -8,6 +8,6 @@ add_library(irgen STATIC
 
 target_link_libraries(irgen PUBLIC
   build_options
-  "${ANTLR4_RUNTIME_TARGET}"
+  ${ANTLR4_RUNTIME_TARGET}
   ir
 )
