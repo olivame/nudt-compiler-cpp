@@ -32,12 +32,7 @@ Lab1 聚焦前端第一步：词法/语法分析。
 
 ## 5. 构建与生成流程
 
-典型构建命令：
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j "$(nproc)"
-```
+Lab1 中需要先生成 Lexer/Parser 相关文件，再执行 CMake 构建。
 
 Lexer/Parser 生成文件统一位于：
 
@@ -53,6 +48,13 @@ java -jar third_party/antlr-4.13.2-complete.jar \
   -Xexact-output-dir \
   -o build/generated/antlr4 \
   src/antlr4/SysY.g4
+```
+
+随后再执行构建：
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j "$(nproc)"
 ```
 
 ## 6. Lab1 测试建议
