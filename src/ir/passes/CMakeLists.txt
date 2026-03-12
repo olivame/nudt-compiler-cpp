@@ -2,6 +2,7 @@ add_library(ir_passes STATIC
   PassManager.cpp
   Mem2Reg.cpp
   ConstFold.cpp
+  ConstProp.cpp
   CSE.cpp
   DCE.cpp
   CFGSimplify.cpp
