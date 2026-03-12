@@ -1,7 +1,4 @@
-// 极简类型系统：仅支持 void 与 i32。
-
-// 还应该包含 f32、数组类型等
-// - 参照SysY官方文档范围逐步补齐
+// 当前仅支持 void、i32 和 i32*。
 #include "ir/IR.h"
 
 namespace ir {
