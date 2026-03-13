@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ./scripts/verify_ir.sh test/test_case/function/simple_add.sy test/test_result/function/ir --run
+# ./scripts/verify_ir.sh test/test_case/functional/simple_add.sy test/test_result/function/ir --run
 
 set -euo pipefail
 

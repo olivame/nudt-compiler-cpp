@@ -27,7 +27,7 @@ compile_commands.json
 *.dll
 *.exe
 *.out
-!test/test_case/*.out
+!test/test_case/**/*.out
 *.app
 *.pdb
 *.ilk
