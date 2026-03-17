@@ -3,6 +3,7 @@ add_library(ir_core STATIC
   Module.cpp
   Function.cpp
   BasicBlock.cpp
+  GlobalValue.cpp
   Type.cpp
   Value.cpp
   Instruction.cpp

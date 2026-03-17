@@ -5,6 +5,21 @@ namespace ir {
 
 Type::Type(Kind k) : kind_(k) {}
 
+const std::shared_ptr<Type>& Type::GetVoidType() {
+  static const std::shared_ptr<Type> type = std::make_shared<Type>(Kind::Void);
+  return type;
+}
+
+const std::shared_ptr<Type>& Type::GetInt32Type() {
+  static const std::shared_ptr<Type> type = std::make_shared<Type>(Kind::Int32);
+  return type;
+}
+
+const std::shared_ptr<Type>& Type::GetPtrInt32Type() {
+  static const std::shared_ptr<Type> type = std::make_shared<Type>(Kind::PtrInt32);
+  return type;
+}
+
 Type::Kind Type::GetKind() const { return kind_; }
 
 bool Type::IsVoid() const { return kind_ == Kind::Void; }
