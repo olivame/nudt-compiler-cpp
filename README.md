@@ -62,7 +62,7 @@ cd nudt-compiler-cpp
 如果希望后续同步课程仓库更新，可以额外把课程主仓库配置为 `upstream`：
 
 ```bash
-git remote add upstream https://code.educoder.net/NUDT-compiler/nudt-compiler-cpp
+git remote add upstream https://bdgit.educoder.net/NUDT-compiler/nudt-compiler-cpp.git
 git remote -v
 ```
 
@@ -79,7 +79,9 @@ git fetch upstream
 
 ### 3.5 提交与协作建议
 
-借助 Git 进行协作开发，是当前软件开发中非常常见的一种工作方式，也是这门课程里需要大家掌握的基本能力。如果你对 Git 还不太熟悉，可以先看一下网络上的 Git 教程，例如：<https://liaoxuefeng.com/books/git/introduction/index.html>。当然也没有必要一开始学得特别深入，只需要记住常见操作即可，例如 `clone`、`status`、`add`、`commit`、`pull`、`push`、分支切换与合并。遇到具体报错或不会处理的冲突时，可以把现象和命令发给大模型帮你分析。
+借助 Git 进行协作开发，是当前软件开发中非常常见的一种工作方式，也是这门课程里需要大家掌握的基本能力。如果你对 Git 还不太熟悉，可以先看一下网络上的 Git 教程，例如：<https://liaoxuefeng.com/books/git/introduction/index.html>。
+
+当然也没有必要一开始学得特别深入，只需要记住常见操作即可，例如 `clone`、`status`、`add`、`commit`、`pull`、`push`、分支切换与合并。遇到具体报错或不会处理的冲突时，可以把现象和命令发给大模型帮你分析。
 
 Git Commit 提交的信息建议尽量写清楚，推荐使用下面的格式：
 
