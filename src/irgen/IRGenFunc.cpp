@@ -28,26 +28,31 @@ IRGenImpl::IRGenImpl(ir::Module& module, const SemanticContext& sema)
       builder_(module.GetContext(), nullptr) {}
 
 void IRGenImpl::Gen(SysYParser::CompUnitContext& cu) {
-  if (!cu.funcDef()) {
-    throw std::runtime_error(FormatError("irgen", "缺少 main 定义"));
+  auto* func = cu.funcDef();
+  if (func && func->ID() && func->ID()->getText() == "main") {
+    GenFuncDef(*func);
+    return;
   }
-  GenFuncDef(*cu.funcDef());
+  throw std::runtime_error(FormatError("irgen", "缺少 main 定义"));
 }
 
 void IRGenImpl::GenFuncDef(SysYParser::FuncDefContext& func) {
-  if (!func.block()) {
+  if (!func.blockStmt()) {
     throw std::runtime_error(FormatError("irgen", "函数体为空"));
   }
-  if (!func.Ident()) {
+  if (!func.ID()) {
     throw std::runtime_error(FormatError("irgen", "缺少函数名"));
+  }
+  if (!func.funcType() || !func.funcType()->INT()) {
+    throw std::runtime_error(FormatError("irgen", "当前仅支持 int main"));
   }
 
   func_ = module_.CreateFunction(
-      func.Ident()->getText(), module_.GetContext().Int32());
+      func.ID()->getText(), module_.GetContext().Int32());
   builder_.SetInsertPoint(func_->GetEntry());
   storage_map_.clear();
 
-  GenBlock(*func.block());
+  GenBlock(*func.blockStmt());
   // 语义正确性主要由 sema 保证，这里只兜底检查 IR 结构是否合法。
   VerifyFunctionStructure(*func_);
 }
