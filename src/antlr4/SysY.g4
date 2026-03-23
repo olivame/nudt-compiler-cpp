@@ -83,7 +83,7 @@ fragment BINARY_EXPONENT: [pP] [+-]? DEC_DIGIT+;
 /*===-------------------------------------------===*/
 
 compUnit
-    : topLevelItem* EOF
+    : topLevelItem (topLevelItem)* EOF
     ;
 
 topLevelItem
@@ -206,13 +206,12 @@ floatConst
 unaryExp
     : primaryExp
     | ID LPAREN funcRParams? RPAREN
-    | unaryOp unaryExp
+    | addUnaryOp unaryExp
     ;
 
-unaryOp
+addUnaryOp
     : ADD
     | SUB
-    | NOT
     ;
 
 funcRParams
@@ -247,13 +246,18 @@ eqExp
     ;
 
 lAndExp
-    : eqExp
-    | lAndExp AND eqExp
+    : condUnaryExp
+    | lAndExp AND condUnaryExp
     ;
 
 lOrExp
     : lAndExp
     | lOrExp OR lAndExp
+    ;
+
+condUnaryExp
+    : eqExp
+    | NOT condUnaryExp
     ;
 
 constExp
