@@ -19,21 +19,14 @@ std::any IRGenImpl::visitStmt(SysYParser::StmtContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "缺少语句"));
   }
-  if (ctx->returnStmt()) {
-    return ctx->returnStmt()->accept(this);
+  // 检查是否是 return 语句：RETURN exp? SEMICOLON
+  if (ctx->RETURN()) {
+    if (!ctx->exp()) {
+      throw std::runtime_error(FormatError("irgen", "return 缺少表达式"));
+    }
+    ir::Value* v = EvalExpr(*ctx->exp());
+    builder_.CreateRet(v);
+    return BlockFlow::Terminated;
   }
   throw std::runtime_error(FormatError("irgen", "暂不支持的语句类型"));
-}
-
-
-std::any IRGenImpl::visitReturnStmt(SysYParser::ReturnStmtContext* ctx) {
-  if (!ctx) {
-    throw std::runtime_error(FormatError("irgen", "缺少 return 语句"));
-  }
-  if (!ctx->exp()) {
-    throw std::runtime_error(FormatError("irgen", "return 缺少表达式"));
-  }
-  ir::Value* v = EvalExpr(*ctx->exp());
-  builder_.CreateRet(v);
-  return BlockFlow::Terminated;
 }
