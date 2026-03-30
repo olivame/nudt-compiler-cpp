@@ -1,3 +1,19 @@
+// SysY 完整语法文法
+// 支持完整的 SysY 语言子集，包括：
+// - int/float/void 类型
+// - 全局/局部变量和常量声明
+// - 数组声明和初始化（一维和多维）
+// - 函数定义和调用
+// - if-else, while, break, continue
+// - 各种运算符（算术、关系、逻辑、一元）
+// - 库函数调用
+
+// SysY 子集语法：支持形如
+// int main() { int a = 1; int b = 2; return a + b; }
+// 的最小返回表达式编译。
+
+// 后续需要自行添加
+
 grammar SysY;
 
 /*===-------------------------------------------===*/
@@ -15,8 +31,22 @@ BREAK: 'break';
 CONTINUE: 'continue';
 RETURN: 'return';
 
+LE: '<=';
+GE: '>=';
+EQ: '==';
+NE: '!=';
+AND: '&&';
+OR: '||';
+
 ASSIGN: '=';
+LT: '<';
+GT: '>';
 ADD: '+';
+SUB: '-';
+MUL: '*';
+DIV: '/';
+MOD: '%';
+NOT: '!';
 SUB: '-';
 MUL: '*';
 DIV: '/';
@@ -35,8 +65,11 @@ LPAREN: '(';
 RPAREN: ')';
 LBRACK: '[';
 RBRACK: ']';
+LBRACK: '[';
+RBRACK: ']';
 LBRACE: '{';
 RBRACE: '}';
+COMMA: ',';
 COMMA: ',';
 SEMICOLON: ';';
 
@@ -59,12 +92,23 @@ WS: [ \t\r\n]+ -> skip;
 LINECOMMENT: '//' ~[\r\n]* -> skip;
 BLOCKCOMMENT: '/*' .*? '*/' -> skip;
 
+fragment DEC_DIGIT: [0-9];
+fragment OCT_DIGIT: [0-7];
+fragment HEX_DIGIT: [0-9a-fA-F];
+fragment DEC_EXPONENT: [eE] [+-]? DEC_DIGIT+;
+fragment BINARY_EXPONENT: [pP] [+-]? DEC_DIGIT+;
+
 /*===-------------------------------------------===*/
 /* Syntax rules                                    */
 /*===-------------------------------------------===*/
 
 compUnit
-    : (decl | funcDef)+ EOF
+    : topLevelItem (topLevelItem)* EOF
+    ;
+
+topLevelItem
+    : decl
+    | funcDef
     ;
 
 decl
@@ -73,10 +117,14 @@ decl
     ;
 
 constDecl
-    : CONST btype constDef (COMMA constDef)* SEMICOLON
+    : CONST bType constDef (COMMA constDef)* SEMICOLON
     ;
 
-btype
+varDecl
+    : bType varDef (COMMA varDef)* SEMICOLON
+    ;
+
+bType
     : INT
     | FLOAT
     ;
@@ -95,11 +143,19 @@ varDecl
     ;
 
 varDef
-    : ID (LBRACK constExp RBRACK)*
-    | ID (LBRACK constExp RBRACK)* ASSIGN initValue
+    : ID constIndex* (ASSIGN initVal)?
     ;
 
-initValue
+constIndex
+    : LBRACK constExp RBRACK
+    ;
+
+constInitVal
+    : constExp
+    | LBRACE (constInitVal (COMMA constInitVal)*)? RBRACE
+    ;
+
+initVal
     : exp
     | LBRACE (initValue (COMMA initValue)*)? RBRACE
     ;
@@ -122,7 +178,7 @@ funcFParam
     : btype ID (LBRACK RBRACK (LBRACK exp RBRACK)*)?
     ;
 
-blockStmt
+block
     : LBRACE blockItem* RBRACE
     ;
 
