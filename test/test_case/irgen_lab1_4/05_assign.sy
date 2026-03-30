@@ -1,0 +1,7 @@
+// 测试：赋值表达式
+int main() {
+  int a = 10;
+  int b = 20;
+  a = b;
+  return a;
+}
