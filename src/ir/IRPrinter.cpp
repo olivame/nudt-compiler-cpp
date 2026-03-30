@@ -32,6 +32,12 @@ static const char* OpcodeToString(Opcode op) {
       return "sub";
     case Opcode::Mul:
       return "mul";
+    case Opcode::Div:
+      return "sdiv";
+    case Opcode::Mod:
+      return "srem";
+    case Opcode::Neg:
+      return "neg";
     case Opcode::Alloca:
       return "alloca";
     case Opcode::Load:
@@ -65,13 +71,23 @@ void IRPrinter::Print(const Module& module, std::ostream& os) {
         switch (inst->GetOpcode()) {
           case Opcode::Add:
           case Opcode::Sub:
-          case Opcode::Mul: {
+          case Opcode::Mul:
+          case Opcode::Div:
+          case Opcode::Mod: {
             auto* bin = static_cast<const BinaryInst*>(inst);
             os << "  " << bin->GetName() << " = "
                << OpcodeToString(bin->GetOpcode()) << " "
                << TypeToString(*bin->GetLhs()->GetType()) << " "
                << ValueToString(bin->GetLhs()) << ", "
                << ValueToString(bin->GetRhs()) << "\n";
+            break;
+          }
+          case Opcode::Neg: {
+            auto* unary = static_cast<const UnaryInst*>(inst);
+            os << "  " << unary->GetName() << " = "
+               << OpcodeToString(unary->GetOpcode()) << " "
+               << TypeToString(*unary->GetUnaryOperand()->GetType()) << " "
+               << ValueToString(unary->GetUnaryOperand()) << "\n";
             break;
           }
           case Opcode::Alloca: {

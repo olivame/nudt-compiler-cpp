@@ -434,9 +434,11 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法乘法表达式");
     }
-    if (ctx->unaryExp()) {
+    // 如果是 mulExp : unaryExp 形式（没有 MUL/DIV/MOD token），直接处理 unaryExp
+    if (!ctx->MUL() && !ctx->DIV() && !ctx->MOD()) {
       return EvalExpr(*ctx->unaryExp());
     }
+    // 否则是 mulExp MUL/DIV/MOD unaryExp 形式
     ExprInfo lhs = EvalExpr(*ctx->mulExp());
     ExprInfo rhs = EvalExpr(*ctx->unaryExp());
     return EvalArithmetic(*ctx, lhs, rhs, ctx->MUL() ? '*' : (ctx->DIV() ? '/' : '%'));
@@ -446,9 +448,11 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法加法表达式");
     }
-    if (ctx->mulExp()) {
+    // 如果是 addExp : mulExp 形式（没有 ADD/SUB token），直接处理 mulExp
+    if (!ctx->ADD() && !ctx->SUB()) {
       return EvalExpr(*ctx->mulExp());
     }
+    // 否则是 addExp ADD/SUB mulExp 形式
     ExprInfo lhs = EvalExpr(*ctx->addExp());
     ExprInfo rhs = EvalExpr(*ctx->mulExp());
     return EvalArithmetic(*ctx, lhs, rhs, ctx->ADD() ? '+' : '-');
@@ -544,7 +548,7 @@ class SemaVisitor final : public SysYBaseVisitor {
     const std::string name = ctx.ID()->getText();
     const ObjectBinding* symbol = symbols_.Lookup(name);
     if (!symbol) {
-      ThrowSemaError(&ctx, "使用了未声明的标识符: " + name);
+      ThrowSemaError(&ctx, "使用了未声明的标识符：" + name);
     }
 
     sema_.BindObjectUse(&ctx, *symbol);
