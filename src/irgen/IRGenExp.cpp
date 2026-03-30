@@ -132,6 +132,44 @@ std::any IRGenImpl::visitAddExp(SysYParser::AddExpContext* ctx) {
       builder_.CreateBinary(op, lhs, rhs, module_.GetContext().NextTemp()));
 }
 
+
+std::any IRGenImpl::visitUnaryExp(SysYParser::UnaryExpContext* ctx) {
+  if (!ctx) {
+    throw std::runtime_error(FormatError("irgen", "非法一元表达式"));
+  }
+  
+  // 如果是 primaryExp 直接返回（unaryExp : primaryExp）
+  if (ctx->primaryExp()) {
+    return ctx->primaryExp()->accept(this);
+  }
+  
+  // 处理函数调用（unaryExp : ID LPAREN funcRParams? RPAREN）
+  // 当前暂不支持，留给后续扩展
+  if (ctx->ID()) {
+    throw std::runtime_error(FormatError("irgen", "暂不支持函数调用"));
+  }
+  
+  // 处理一元运算符（unaryExp : addUnaryOp unaryExp）
+  if (ctx->addUnaryOp() && ctx->unaryExp()) {
+    ir::Value* operand = std::any_cast<ir::Value*>(ctx->unaryExp()->accept(this));
+    
+    // 判断是正号还是负号
+    if (ctx->addUnaryOp()->SUB()) {
+      // 负号：生成 sub 0, operand（LLVM IR 中没有 neg 指令）
+      ir::Value* zero = builder_.CreateConstInt(0);
+      return static_cast<ir::Value*>(
+          builder_.CreateSub(zero, operand, module_.GetContext().NextTemp()));
+    } else if (ctx->addUnaryOp()->ADD()) {
+      // 正号：直接返回操作数（+x 等价于 x）
+      return operand;
+    } else {
+      throw std::runtime_error(FormatError("irgen", "未知的一元运算符"));
+    }
+  }
+  
+  throw std::runtime_error(FormatError("irgen", "不支持的一元表达式类型"));
+}
+
 std::any IRGenImpl::visitMulExp(SysYParser::MulExpContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "非法乘除法表达式"));

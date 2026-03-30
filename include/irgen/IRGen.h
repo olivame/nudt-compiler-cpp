@@ -36,6 +36,7 @@ class IRGenImpl final : public SysYBaseVisitor {
   std::any visitLVal(SysYParser::LValContext* ctx) override;
   std::any visitAddExp(SysYParser::AddExpContext* ctx) override;
   std::any visitMulExp(SysYParser::MulExpContext* ctx) override;
+  std::any visitUnaryExp(SysYParser::UnaryExpContext* ctx) override;
 
  private:
   enum class BlockFlow {

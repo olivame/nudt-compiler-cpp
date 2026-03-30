@@ -36,6 +36,8 @@ static const char* OpcodeToString(Opcode op) {
       return "sdiv";
     case Opcode::Mod:
       return "srem";
+    case Opcode::Neg:
+      return "neg";
     case Opcode::Alloca:
       return "alloca";
     case Opcode::Load:
@@ -78,6 +80,14 @@ void IRPrinter::Print(const Module& module, std::ostream& os) {
                << TypeToString(*bin->GetLhs()->GetType()) << " "
                << ValueToString(bin->GetLhs()) << ", "
                << ValueToString(bin->GetRhs()) << "\n";
+            break;
+          }
+          case Opcode::Neg: {
+            auto* unary = static_cast<const UnaryInst*>(inst);
+            os << "  " << unary->GetName() << " = "
+               << OpcodeToString(unary->GetOpcode()) << " "
+               << TypeToString(*unary->GetUnaryOperand()->GetType()) << " "
+               << ValueToString(unary->GetUnaryOperand()) << "\n";
             break;
           }
           case Opcode::Alloca: {

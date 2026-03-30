@@ -94,4 +94,14 @@ BinaryInst* IRBuilder::CreateMul(Value* lhs, Value* rhs, const std::string& name
   return CreateBinary(Opcode::Mul, lhs, rhs, name);
 }
 
+UnaryInst* IRBuilder::CreateNeg(Value* operand, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  if (!operand) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder::CreateNeg 缺少操作数"));
+  }
+  return insert_block_->Append<UnaryInst>(Opcode::Neg, Type::GetInt32Type(), operand, name);
+}
+
 }  // namespace ir
