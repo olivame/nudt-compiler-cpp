@@ -1,0 +1,7 @@
+// 测试：一元运算符（正负号）
+int main() {
+  int a = 5;
+  int b = -a;
+  int c = +10;
+  return b + c;
+}
