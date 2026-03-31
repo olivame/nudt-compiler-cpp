@@ -462,7 +462,7 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法关系表达式");
     }
-    if (ctx->addExp()) {
+    if (ctx->relExp() == nullptr) {
       return EvalExpr(*ctx->addExp());
     }
     ExprInfo lhs = EvalExpr(*ctx->relExp());
@@ -474,7 +474,7 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法相等表达式");
     }
-    if (ctx->relExp()) {
+    if (ctx->eqExp() == nullptr) {
       return EvalExpr(*ctx->relExp());
     }
     ExprInfo lhs = EvalExpr(*ctx->eqExp());
@@ -504,7 +504,7 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法逻辑与表达式");
     }
-    if (ctx->condUnaryExp()) {
+    if (ctx->lAndExp() == nullptr) {
       return EvalExpr(*ctx->condUnaryExp());
     }
     ExprInfo lhs = EvalExpr(*ctx->lAndExp());
@@ -516,7 +516,7 @@ class SemaVisitor final : public SysYBaseVisitor {
     if (!ctx) {
       ThrowSemaError(ctx, "非法逻辑或表达式");
     }
-    if (ctx->lAndExp()) {
+    if (ctx->lOrExp() == nullptr) {
       return EvalExpr(*ctx->lAndExp());
     }
     ExprInfo lhs = EvalExpr(*ctx->lOrExp());
