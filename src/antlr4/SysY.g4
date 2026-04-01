@@ -15,26 +15,27 @@ BREAK: 'break';
 CONTINUE: 'continue';
 RETURN: 'return';
 
+LE: '<=';
+GE: '>=';
+EQ: '==';
+NE: '!=';
+AND: '&&';
+OR: '||';
+
 ASSIGN: '=';
+LT: '<';
+GT: '>';
 ADD: '+';
 SUB: '-';
 MUL: '*';
 DIV: '/';
 MOD: '%';
-EQ: '==';
-NEQ: '!=';
-LT: '<';
-GT: '>';
-LE: '<=';
-GE: '>=';
 NOT: '!';
-AND: '&&';
-OR: '||';
 
 LPAREN: '(';
 RPAREN: ')';
-LBRACKET: '[';
-RBRACKET: ']';
+LBRACK: '[';
+RBRACK: ']';
 LBRACE: '{';
 RBRACE: '}';
 COMMA: ',';
@@ -42,39 +43,52 @@ SEMICOLON: ';';
 
 ID: [a-zA-Z_][a-zA-Z_0-9]*;
 
-ILITERAL: DEC_LIT | OCT_LIT | HEX_LIT;
-fragment DEC_LIT: [1-9][0-9]* | '0';
-fragment OCT_LIT: '0'[0-7]+;
-fragment HEX_LIT: ('0x' | '0X') [0-9a-fA-F]+;
+HEX_FLOAT_LITERAL
+    : ('0x' | '0X') HEX_DIGIT* '.' HEX_DIGIT+ BINARY_EXPONENT
+    | ('0x' | '0X') HEX_DIGIT+ '.' HEX_DIGIT* BINARY_EXPONENT
+    | ('0x' | '0X') HEX_DIGIT+ BINARY_EXPONENT
+    ;
 
-FLITERAL: DEC_FLOAT_LIT | HEX_FLOAT_LIT;
-fragment DEC_FLOAT_LIT
-    : [0-9]+ '.' [0-9]* EXPONENT?
-    | '.' [0-9]+ EXPONENT?
-    | [0-9]+ EXPONENT
+DEC_FLOAT_LITERAL
+    : DEC_DIGIT+ '.' DEC_DIGIT* DEC_EXPONENT?
+    | '.' DEC_DIGIT+ DEC_EXPONENT?
+    | DEC_DIGIT+ DEC_EXPONENT
     ;
-fragment EXPONENT: ('e'|'E') ('+'|'-')? [0-9]+;
 
-fragment HEX_FLOAT_LIT
-    : ('0x'|'0X') HEX_MANTISSA HEX_EXPONENT
+HEX_INT_LITERAL
+    : ('0x' | '0X') HEX_DIGIT+
     ;
-fragment HEX_MANTISSA
-    : [0-9a-fA-F]+ '.' [0-9a-fA-F]*
-    | '.' [0-9a-fA-F]+
-    | [0-9a-fA-F]+
+
+OCT_INT_LITERAL
+    : '0' OCT_DIGIT+
     ;
-fragment HEX_EXPONENT: ('p'|'P') ('+'|'-')? [0-9]+;
+
+DEC_INT_LITERAL
+    : '0'
+    | [1-9] DEC_DIGIT*
+    ;
 
 WS: [ \t\r\n]+ -> skip;
 LINECOMMENT: '//' ~[\r\n]* -> skip;
 BLOCKCOMMENT: '/*' .*? '*/' -> skip;
+
+fragment DEC_DIGIT: [0-9];
+fragment OCT_DIGIT: [0-7];
+fragment HEX_DIGIT: [0-9a-fA-F];
+fragment DEC_EXPONENT: [eE] [+-]? DEC_DIGIT+;
+fragment BINARY_EXPONENT: [pP] [+-]? DEC_DIGIT+;
 
 /*===-------------------------------------------===*/
 /* Syntax rules                                    */
 /*===-------------------------------------------===*/
 
 compUnit
-    : (decl | funcDef)+ EOF
+    : topLevelItem (topLevelItem)* EOF
+    ;
+
+topLevelItem
+    : decl
+    | funcDef
     ;
 
 decl
@@ -83,30 +97,33 @@ decl
     ;
 
 constDecl
-    : CONST btype constDef (COMMA constDef)* SEMICOLON
+    : CONST bType constDef (COMMA constDef)* SEMICOLON
     ;
 
-btype
+varDecl
+    : bType varDef (COMMA varDef)* SEMICOLON
+    ;
+
+bType
     : INT
     | FLOAT
     ;
 
 constDef
-    : ID (LBRACKET constExp RBRACKET)* ASSIGN constInitVal
+    : ID constIndex* ASSIGN constInitVal
+    ;
+
+varDef
+    : ID constIndex* (ASSIGN initVal)?
+    ;
+
+constIndex
+    : LBRACK constExp RBRACK
     ;
 
 constInitVal
     : constExp
     | LBRACE (constInitVal (COMMA constInitVal)*)? RBRACE
-    ;
-
-varDecl
-    : btype varDef (COMMA varDef)* SEMICOLON
-    ;
-
-varDef
-    : ID (LBRACKET constExp RBRACKET)*
-    | ID (LBRACKET constExp RBRACKET)* ASSIGN initVal
     ;
 
 initVal
@@ -115,7 +132,7 @@ initVal
     ;
 
 funcDef
-    : funcType ID LPAREN funcFParams? RPAREN blockStmt
+    : funcType ID LPAREN funcFParams? RPAREN block
     ;
 
 funcType
@@ -129,10 +146,10 @@ funcFParams
     ;
 
 funcFParam
-    : btype ID (LBRACKET RBRACKET (LBRACKET exp RBRACKET)*)?
+    : bType ID (LBRACK RBRACK (LBRACK exp RBRACK)*)?
     ;
 
-blockStmt
+block
     : LBRACE blockItem* RBRACE
     ;
 
@@ -142,53 +159,107 @@ blockItem
     ;
 
 stmt
-    : lValue ASSIGN exp SEMICOLON                # assignStmt
-    | exp? SEMICOLON                             # exprStmt
-    | blockStmt                                  # blockStmtNode
-    | IF LPAREN cond RPAREN stmt (ELSE stmt)?    # ifStmt
-    | WHILE LPAREN cond RPAREN stmt              # whileStmt
-    | BREAK SEMICOLON                            # breakStmt
-    | CONTINUE SEMICOLON                         # continueStmt
-    | RETURN exp? SEMICOLON                      # returnStmt
+    : lVal ASSIGN exp SEMICOLON
+    | exp? SEMICOLON
+    | block
+    | IF LPAREN cond RPAREN stmt (ELSE stmt)?
+    | WHILE LPAREN cond RPAREN stmt
+    | BREAK SEMICOLON
+    | CONTINUE SEMICOLON
+    | RETURN exp? SEMICOLON
     ;
 
 exp
-    : LPAREN exp RPAREN                          # parenExp
-    | lValue                                     # lvalExp
-    | number                                     # numberExp
-    | ID LPAREN funcRParams? RPAREN              # funcCallExp
-    | unaryOp exp                                # unaryOpExp
-    | exp (MUL | DIV | MOD) exp                  # mulExp
-    | exp (ADD | SUB) exp                        # addExp
-    | exp (LT | GT | LE | GE) exp                # relExp
-    | exp (EQ | NEQ) exp                         # eqExp
-    | exp AND exp                                # lAndExp
-    | exp OR exp                                 # lOrExp
+    : addExp
     ;
 
 cond
-    : exp
+    : lOrExp
     ;
 
-lValue
-    : ID (LBRACKET exp RBRACKET)*
+lVal
+    : ID (LBRACK exp RBRACK)*
+    ;
+
+primaryExp
+    : LPAREN exp RPAREN
+    | lVal
+    | number
     ;
 
 number
-    : ILITERAL
-    | FLITERAL
+    : intConst
+    | floatConst
     ;
 
-unaryOp
+intConst
+    : DEC_INT_LITERAL
+    | OCT_INT_LITERAL
+    | HEX_INT_LITERAL
+    ;
+
+floatConst
+    : DEC_FLOAT_LITERAL
+    | HEX_FLOAT_LITERAL
+    ;
+
+unaryExp
+    : primaryExp
+    | ID LPAREN funcRParams? RPAREN
+    | addUnaryOp unaryExp
+    ;
+
+addUnaryOp
     : ADD
     | SUB
-    | NOT
     ;
 
 funcRParams
     : exp (COMMA exp)*
     ;
 
+mulExp
+    : unaryExp
+    | mulExp MUL unaryExp
+    | mulExp DIV unaryExp
+    | mulExp MOD unaryExp
+    ;
+
+addExp
+    : mulExp
+    | addExp ADD mulExp
+    | addExp SUB mulExp
+    ;
+
+relExp
+    : addExp
+    | relExp LT addExp
+    | relExp GT addExp
+    | relExp LE addExp
+    | relExp GE addExp
+    ;
+
+eqExp
+    : relExp
+    | eqExp EQ relExp
+    | eqExp NE relExp
+    ;
+
+lAndExp
+    : condUnaryExp
+    | lAndExp AND condUnaryExp
+    ;
+
+lOrExp
+    : lAndExp
+    | lOrExp OR lAndExp
+    ;
+
+condUnaryExp
+    : eqExp
+    | NOT condUnaryExp
+    ;
+
 constExp
-    : exp
+    : addExp
     ;

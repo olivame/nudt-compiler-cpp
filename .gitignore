@@ -68,3 +68,4 @@ Thumbs.db
 # Project outputs
 # =========================
 test/test_result/
+sema_check
