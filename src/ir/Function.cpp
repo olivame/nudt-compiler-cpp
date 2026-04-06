@@ -29,4 +29,15 @@ const std::vector<std::unique_ptr<BasicBlock>>& Function::GetBlocks() const {
   return blocks_;
 }
 
+Argument* Function::AddArgument(std::shared_ptr<Type> ty, std::string name) {
+  auto arg = std::make_unique<Argument>(std::move(ty), std::move(name), this, args_.size());
+  auto* ptr = arg.get();
+  args_.push_back(std::move(arg));
+  return ptr;
+}
+
+const std::vector<std::unique_ptr<Argument>>& Function::GetArgs() const {
+  return args_;
+}
+
 }  // namespace ir

@@ -112,6 +112,13 @@ void User::AddOperand(Value* value) {
   }
 }
 
+Argument::Argument(std::shared_ptr<Type> ty, std::string name, Function* parent, size_t arg_no)
+    : Value(std::move(ty), std::move(name)), parent_(parent), arg_no_(arg_no) {}
+
+Function* Argument::GetParent() const { return parent_; }
+
+size_t Argument::GetArgNo() const { return arg_no_; }
+
 ConstantValue::ConstantValue(std::shared_ptr<Type> ty, std::string name)
     : Value(std::move(ty), std::move(name)) {}
 

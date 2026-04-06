@@ -144,6 +144,16 @@ class Value {
   std::vector<Use> uses_;
 };
 
+class Argument : public Value {
+ public:
+  Argument(std::shared_ptr<Type> ty, std::string name, Function* parent, size_t arg_no);
+  Function* GetParent() const;
+  size_t GetArgNo() const;
+ private:
+  Function* parent_;
+  size_t arg_no_;
+};
+
 // ConstantValue 是常量体系的基类。
 // 当前只实现了 ConstantInt，后续可继续扩展更多常量种类。
 class ConstantValue : public Value {
@@ -334,9 +344,13 @@ class Function : public Value {
   const BasicBlock* GetEntry() const;
   const std::vector<std::unique_ptr<BasicBlock>>& GetBlocks() const;
 
+  Argument* AddArgument(std::shared_ptr<Type> ty, std::string name);
+  const std::vector<std::unique_ptr<Argument>>& GetArgs() const;
+
  private:
   BasicBlock* entry_ = nullptr;
   std::vector<std::unique_ptr<BasicBlock>> blocks_;
+  std::vector<std::unique_ptr<Argument>> args_;
 };
 
 class Module {
