@@ -75,8 +75,8 @@ BinaryInst::BinaryInst(Opcode op, std::shared_ptr<Type> ty, Value* lhs,
       type_->GetKind() != lhs->GetType()->GetKind()) {
     throw std::runtime_error(FormatError("ir", "BinaryInst 类型不匹配"));
   }
-  if (!type_->IsInt32()) {
-    throw std::runtime_error(FormatError("ir", "BinaryInst 当前只支持 i32"));
+  if (!type_->IsInt32() && !type_->IsFloat()) {
+    throw std::runtime_error(FormatError("ir", "BinaryInst 当前只支持 i32 或 float"));
   }
   AddOperand(lhs);
   AddOperand(rhs);
@@ -101,8 +101,8 @@ UnaryInst::UnaryInst(Opcode op, std::shared_ptr<Type> ty, Value* operand,
   if (type_->GetKind() != operand->GetType()->GetKind()) {
     throw std::runtime_error(FormatError("ir", "UnaryInst 类型不匹配"));
   }
-  if (!type_->IsInt32()) {
-    throw std::runtime_error(FormatError("ir", "UnaryInst 当前只支持 i32"));
+  if (!type_->IsInt32() && !type_->IsFloat()) {
+    throw std::runtime_error(FormatError("ir", "UnaryInst 当前只支持 i32 或 float"));
   }
   AddOperand(operand);
 }
@@ -124,8 +124,8 @@ Value* ReturnInst::GetValue() const { return GetOperand(0); }
 
 AllocaInst::AllocaInst(std::shared_ptr<Type> ptr_ty, std::string name)
     : Instruction(Opcode::Alloca, std::move(ptr_ty), std::move(name)) {
-  if (!type_ || !type_->IsPtrInt32()) {
-    throw std::runtime_error(FormatError("ir", "AllocaInst 当前只支持 i32*"));
+  if (!type_ || (!type_->IsPtrInt32() && !type_->IsPtrFloat())) {
+    throw std::runtime_error(FormatError("ir", "AllocaInst 当前只支持 i32* 或 float*"));
   }
 }
 
@@ -134,12 +134,19 @@ LoadInst::LoadInst(std::shared_ptr<Type> val_ty, Value* ptr, std::string name)
   if (!ptr) {
     throw std::runtime_error(FormatError("ir", "LoadInst 缺少 ptr"));
   }
-  if (!type_ || !type_->IsInt32()) {
-    throw std::runtime_error(FormatError("ir", "LoadInst 当前只支持加载 i32"));
+  if (!type_ || (!type_->IsInt32() && !type_->IsFloat())) {
+    throw std::runtime_error(FormatError("ir", "LoadInst 当前只支持加载 i32 或 float"));
   }
-  if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
-    throw std::runtime_error(
-        FormatError("ir", "LoadInst 当前只支持从 i32* 加载"));
+  if (type_->IsInt32()) {
+    if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
+      throw std::runtime_error(
+          FormatError("ir", "LoadInst 当前只支持从 i32* 加载"));
+    }
+  } else if (type_->IsFloat()) {
+    if (!ptr->GetType() || !ptr->GetType()->IsPtrFloat()) {
+      throw std::runtime_error(
+          FormatError("ir", "LoadInst 当前只支持从 float* 加载"));
+    }
   }
   AddOperand(ptr);
 }
@@ -157,12 +164,19 @@ StoreInst::StoreInst(std::shared_ptr<Type> void_ty, Value* val, Value* ptr)
   if (!type_ || !type_->IsVoid()) {
     throw std::runtime_error(FormatError("ir", "StoreInst 返回类型必须为 void"));
   }
-  if (!val->GetType() || !val->GetType()->IsInt32()) {
-    throw std::runtime_error(FormatError("ir", "StoreInst 当前只支持存储 i32"));
+  if (!val->GetType() || (!val->GetType()->IsInt32() && !val->GetType()->IsFloat())) {
+    throw std::runtime_error(FormatError("ir", "StoreInst 当前只支持存储 i32 或 float"));
   }
-  if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
-    throw std::runtime_error(
-        FormatError("ir", "StoreInst 当前只支持写入 i32*"));
+  if (val->GetType()->IsInt32()) {
+    if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
+      throw std::runtime_error(
+          FormatError("ir", "StoreInst 当前只支持写入 i32*"));
+    }
+  } else if (val->GetType()->IsFloat()) {
+    if (!ptr->GetType() || !ptr->GetType()->IsPtrFloat()) {
+      throw std::runtime_error(
+          FormatError("ir", "StoreInst 当前只支持写入 float*"));
+    }
   }
   AddOperand(val);
   AddOperand(ptr);

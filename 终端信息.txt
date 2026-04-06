@@ -1,0 +1,19 @@
+(base) root@HP:/home/hp/nudt-compiler-cpp/build# make -j$(nproc)
+[  2%] Built target utils
+[  2%] Building CXX object src/ir/CMakeFiles/ir_core.dir/Type.cpp.o
+[  3%] Building CXX object src/ir/CMakeFiles/ir_core.dir/Value.cpp.o
+[ 73%] Built target antlr4_runtime
+[ 75%] Built target sem
+[ 79%] Built target frontend
+[ 80%] Linking CXX static library libir_core.a
+[ 84%] Built target ir_core
+[ 85%] Built target ir_analysis
+[ 89%] Built target ir_passes
+[ 94%] Built target mir_core
+[ 97%] Built target irgen
+[ 99%] Built target mir_passes
+[ 99%] Linking CXX executable ../bin/compiler
+[100%] Built target compiler
+(base) root@HP:/home/hp/nudt-compiler-cpp/build# cd ..
+(base) root@HP:/home/hp/nudt-compiler-cpp# ./scripts/verify_ir.sh test/test_case/functional/09_func_defn.sy --run
+[error] [irgen] 变量声明缺少存储槽位：a

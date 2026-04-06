@@ -10,6 +10,11 @@ std::any IRGenImpl::visitBlock(SysYParser::BlockContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "缺少语句块"));
   }
+
+  // 压入局部作用域
+  storage_map_stack_.push_back({});
+  const_values_stack_.push_back({});
+
   bool terminated = false;
   for (auto* item : ctx->blockItem()) {
     if (item) {
@@ -19,6 +24,11 @@ std::any IRGenImpl::visitBlock(SysYParser::BlockContext* ctx) {
       }
     }
   }
+
+  // 弹出局部作用域
+  storage_map_stack_.pop_back();
+  const_values_stack_.pop_back();
+
   return terminated ? BlockFlow::Terminated : BlockFlow::Continue;
 }
 
@@ -87,15 +97,21 @@ std::any IRGenImpl::visitConstDef(SysYParser::ConstDefContext* ctx) {
   }
 
   // 记录常量值供后续直接使用
-  const_values_[var_name] = init_const;
+  if (!const_values_stack_.empty()) {
+    const_values_stack_.back()[var_name] = init_const;
+  }
 
   if (func_ == nullptr) {
     auto* gv = module_.CreateGlobalVariable(var_name, base_ty, init_const);
-    storage_map_[var_name] = gv;
+    if (!storage_map_stack_.empty()) {
+      storage_map_stack_.back()[var_name] = gv;
+    }
   } else {
     ir::Value* slot = is_float ? builder_.CreateAllocaFloat(module_.GetContext().NextTemp())
                                : builder_.CreateAllocaI32(module_.GetContext().NextTemp());
-    storage_map_[var_name] = slot;
+    if (!storage_map_stack_.empty()) {
+      storage_map_stack_.back()[var_name] = slot;
+    }
     builder_.CreateStore(init_const, slot);
   }
 
@@ -144,7 +160,7 @@ std::any IRGenImpl::visitVarDef(SysYParser::VarDefContext* ctx) {
     throw std::runtime_error(FormatError("irgen", "暂不支持数组声明"));
   }
   std::string var_name = ctx->ID()->getText();
-  if (storage_map_.find(var_name) != storage_map_.end()) {
+  if (!storage_map_stack_.empty() && storage_map_stack_.back().find(var_name) != storage_map_stack_.back().end()) {
     throw std::runtime_error(FormatError("irgen", "声明重复生成存储槽位"));
   }
 
@@ -177,11 +193,13 @@ std::any IRGenImpl::visitVarDef(SysYParser::VarDefContext* ctx) {
     }
 
     auto* gv = module_.CreateGlobalVariable(var_name, base_ty, init_const);
-    storage_map_[var_name] = gv;
+    if (!storage_map_stack_.empty()) {
+      storage_map_stack_.back()[var_name] = gv;
+    }
 
   } else {
     // 局部作用域
-    auto* ptr_ty = is_float ? ir::Type::GetPtrFloatType() : ir::Type::GetPtrInt32Type();
+    auto ptr_ty = is_float ? ir::Type::GetPtrFloatType() : ir::Type::GetPtrInt32Type();
     // 简化处理，暂用 builder 创建 alloca
     // 需要在 builder 中扩展 CreateAllocaFloat，此处简化直接按 I32 Alloca 的名称调用，或添加新接口
     // 为了不大幅改动 Builder，我们复用 AllocaInst，或者添加 CreateAlloca
@@ -192,7 +210,9 @@ std::any IRGenImpl::visitVarDef(SysYParser::VarDefContext* ctx) {
        slot = builder_.CreateAllocaI32(module_.GetContext().NextTemp());
     }
     
-    storage_map_[var_name] = slot;
+    if (!storage_map_stack_.empty()) {
+      storage_map_stack_.back()[var_name] = slot;
+    }
 
     ir::Value* init = nullptr;
     if (auto* init_val = ctx->initVal()) {

@@ -60,11 +60,24 @@ class IRGenImpl final : public SysYBaseVisitor {
   const SemanticContext& sema_;
   ir::Function* func_;
   ir::IRBuilder builder_;
-  // 名称绑定由 Sema 负责；IRGen 只维护"变量名 -> 存储槽位"的代码生成状态。
-  std::unordered_map<std::string, ir::Value*> storage_map_;
+  // 考虑到嵌套作用域（全局、函数、语句块），使用 vector 模拟栈来管理 storage_map_ 和 const_values_
+  std::vector<std::unordered_map<std::string, ir::Value*>> storage_map_stack_;
+  std::vector<std::unordered_map<std::string, ir::ConstantValue*>> const_values_stack_;
+
+  // 用于在栈中查找变量
+  ir::Value* FindStorage(const std::string& name) const {
+    for (auto it = storage_map_stack_.rbegin(); it != storage_map_stack_.rend(); ++it) {
+      if (it->count(name)) return it->at(name);
+    }
+    return nullptr;
+  }
   
-  // 记录常量名到常量值的映射，用于后续生成指令时直接替换
-  std::unordered_map<std::string, ir::ConstantValue*> const_values_;
+  ir::ConstantValue* FindConst(const std::string& name) const {
+    for (auto it = const_values_stack_.rbegin(); it != const_values_stack_.rend(); ++it) {
+      if (it->count(name)) return it->at(name);
+    }
+    return nullptr;
+  }
 
   // 用于 break 和 continue 跳转的目标位置
   ir::BasicBlock* current_loop_cond_bb_ = nullptr;

@@ -80,38 +80,6 @@ void Value::ReplaceAllUsesWith(Value* new_value) {
   }
 }
 
-User::User(std::shared_ptr<Type> ty, std::string name)
-    : Value(std::move(ty), std::move(name)) {}
-
-size_t User::GetNumOperands() const { return operands_.size(); }
-
-Value* User::GetOperand(size_t index) const {
-  if (index >= operands_.size()) {
-    throw std::out_of_range("Operand index out of range");
-  }
-  return operands_[index];
-}
-
-void User::SetOperand(size_t index, Value* value) {
-  if (index >= operands_.size()) {
-    throw std::out_of_range("Operand index out of range");
-  }
-  if (operands_[index]) {
-    operands_[index]->RemoveUse(this, index);
-  }
-  operands_[index] = value;
-  if (value) {
-    value->AddUse(this, index);
-  }
-}
-
-void User::AddOperand(Value* value) {
-  operands_.push_back(value);
-  if (value) {
-    value->AddUse(this, operands_.size() - 1);
-  }
-}
-
 Argument::Argument(std::shared_ptr<Type> ty, std::string name, Function* parent, size_t arg_no)
     : Value(std::move(ty), std::move(name)), parent_(parent), arg_no_(arg_no) {}
 
@@ -128,56 +96,7 @@ ConstantInt::ConstantInt(std::shared_ptr<Type> ty, int v)
 ConstantFloat::ConstantFloat(std::shared_ptr<Type> ty, float v)
     : ConstantValue(std::move(ty), ""), value_(v) {}
 
-GlobalValue::GlobalValue(std::shared_ptr<Type> ty, std::string name)
-    : User(std::move(ty), std::move(name)) {}
-
 GlobalVariable::GlobalVariable(std::string name, std::shared_ptr<Type> type, ConstantValue* init)
     : GlobalValue(std::move(type), std::move(name)), init_(init) {}
-
-Type::Type(Kind k) : kind_(k) {}
-
-const std::shared_ptr<Type>& Type::GetVoidType() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::Void);
-  return ty;
-}
-
-const std::shared_ptr<Type>& Type::GetInt1Type() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::Int1);
-  return ty;
-}
-
-const std::shared_ptr<Type>& Type::GetInt32Type() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::Int32);
-  return ty;
-}
-
-const std::shared_ptr<Type>& Type::GetPtrInt32Type() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::PtrInt32);
-  return ty;
-}
-
-const std::shared_ptr<Type>& Type::GetFloatType() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::Float);
-  return ty;
-}
-
-const std::shared_ptr<Type>& Type::GetPtrFloatType() {
-  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::PtrFloat);
-  return ty;
-}
-
-Type::Kind Type::GetKind() const { return kind_; }
-
-bool Type::IsVoid() const { return kind_ == Kind::Void; }
-
-bool Type::IsInt1() const { return kind_ == Kind::Int1; }
-
-bool Type::IsInt32() const { return kind_ == Kind::Int32; }
-
-bool Type::IsPtrInt32() const { return kind_ == Kind::PtrInt32; }
-
-bool Type::IsFloat() const { return kind_ == Kind::Float; }
-
-bool Type::IsPtrFloat() const { return kind_ == Kind::PtrFloat; }
 
 }  // namespace ir

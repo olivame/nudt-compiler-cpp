@@ -25,6 +25,16 @@ const std::shared_ptr<Type>& Type::GetPtrInt32Type() {
   return type;
 }
 
+const std::shared_ptr<Type>& Type::GetFloatType() {
+  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::Float);
+  return ty;
+}
+
+const std::shared_ptr<Type>& Type::GetPtrFloatType() {
+  static std::shared_ptr<Type> ty = std::make_shared<Type>(Kind::PtrFloat);
+  return ty;
+}
+
 Type::Kind Type::GetKind() const { return kind_; }
 
 bool Type::IsVoid() const { return kind_ == Kind::Void; }
@@ -34,5 +44,9 @@ bool Type::IsInt1() const { return kind_ == Kind::Int1; }
 bool Type::IsInt32() const { return kind_ == Kind::Int32; }
 
 bool Type::IsPtrInt32() const { return kind_ == Kind::PtrInt32; }
+
+bool Type::IsFloat() const { return kind_ == Kind::Float; }
+
+bool Type::IsPtrFloat() const { return kind_ == Kind::PtrFloat; }
 
 }  // namespace ir

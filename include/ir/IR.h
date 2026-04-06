@@ -45,6 +45,7 @@ class Value;
 class User;
 class ConstantValue;
 class ConstantInt;
+class ConstantFloat;
 class GlobalValue;
 class Instruction;
 class BasicBlock;
@@ -129,6 +130,8 @@ class Value {
   bool IsInt1() const;
   bool IsInt32() const;
   bool IsPtrInt32() const;
+  bool IsFloat() const;
+  bool IsPtrFloat() const;
   bool IsConstant() const;
   bool IsInstruction() const;
   bool IsUser() const;

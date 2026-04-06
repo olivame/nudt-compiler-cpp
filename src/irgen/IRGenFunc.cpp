@@ -38,6 +38,10 @@ std::any IRGenImpl::visitCompUnit(SysYParser::CompUnitContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "缺少编译单元"));
   }
+  // 初始化全局作用域
+  storage_map_stack_.push_back({});
+  const_values_stack_.push_back({});
+
   // 遍历所有 topLevelItem
   for (auto* item : ctx->topLevelItem()) {
     if (!item) continue;
@@ -47,6 +51,11 @@ std::any IRGenImpl::visitCompUnit(SysYParser::CompUnitContext* ctx) {
       item->decl()->accept(this);
     }
   }
+
+  // 退出全局作用域
+  storage_map_stack_.pop_back();
+  const_values_stack_.pop_back();
+
   return {};
 }
 
@@ -69,7 +78,7 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "缺少函数定义"));
   }
-  if (!ctx->blockStmt()) {
+  if (!ctx->block()) {
     throw std::runtime_error(FormatError("irgen", "函数体为空"));
   }
   if (!ctx->ID()) {
@@ -89,7 +98,10 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
 
   func_ = module_.CreateFunction(ctx->ID()->getText(), ret_type);
   builder_.SetInsertPoint(func_->GetEntry());
-  storage_map_.clear();
+  
+  // 进入函数作用域，压入一个新的 map
+  storage_map_stack_.push_back({});
+  const_values_stack_.push_back({});
 
   if (ctx->funcFParams()) {
     for (auto* paramCtx : ctx->funcFParams()->funcFParam()) {
@@ -115,13 +127,18 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
       }
       
       builder_.CreateStore(arg, alloca_inst);
-      storage_map_[arg_name] = alloca_inst;
+      storage_map_stack_.back()[arg_name] = alloca_inst;
     }
   }
 
-  ctx->blockStmt()->accept(this);
+  ctx->block()->accept(this);
   
   VerifyFunctionStructure(*func_);
   func_ = nullptr;
+  
+  // 退出函数作用域，弹出 map
+  storage_map_stack_.pop_back();
+  const_values_stack_.pop_back();
+  
   return {};
 }

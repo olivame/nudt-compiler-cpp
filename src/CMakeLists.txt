@@ -14,6 +14,7 @@ add_executable(compiler
 )
 target_link_libraries(compiler PRIVATE
   frontend
+  ir
   utils
 )
 
