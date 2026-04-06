@@ -29,6 +29,8 @@ class IRGenImpl final : public SysYBaseVisitor {
   std::any visitBlock(SysYParser::BlockContext* ctx) override;
   std::any visitBlockItem(SysYParser::BlockItemContext* ctx) override;
   std::any visitDecl(SysYParser::DeclContext* ctx) override;
+  std::any visitConstDecl(SysYParser::ConstDeclContext* ctx) override;
+  std::any visitConstDef(SysYParser::ConstDefContext* ctx) override;
   std::any visitStmt(SysYParser::StmtContext* ctx) override;
   std::any visitVarDef(SysYParser::VarDefContext* ctx) override;
   std::any visitPrimaryExp(SysYParser::PrimaryExpContext* ctx) override;
@@ -60,6 +62,9 @@ class IRGenImpl final : public SysYBaseVisitor {
   ir::IRBuilder builder_;
   // 名称绑定由 Sema 负责；IRGen 只维护"变量名 -> 存储槽位"的代码生成状态。
   std::unordered_map<std::string, ir::Value*> storage_map_;
+  
+  // 记录常量名到常量值的映射，用于后续生成指令时直接替换
+  std::unordered_map<std::string, ir::ConstantValue*> const_values_;
 
   // 用于 break 和 continue 跳转的目标位置
   ir::BasicBlock* current_loop_cond_bb_ = nullptr;

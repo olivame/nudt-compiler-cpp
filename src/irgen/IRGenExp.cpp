@@ -82,6 +82,15 @@ std::any IRGenImpl::visitLVal(SysYParser::LValContext* ctx) {
   if (!ctx || !ctx->ID()) {
     throw std::runtime_error(FormatError("irgen", "当前仅支持普通整型变量"));
   }
+  
+  std::string var_name = ctx->ID()->getText();
+  
+  // 优先检查是否为已记录的常量，如果是则直接返回常量值，不再生成 Load 指令
+  auto it_const = const_values_.find(var_name);
+  if (it_const != const_values_.end()) {
+    return static_cast<ir::Value*>(it_const->second);
+  }
+  
   const auto* decl = sema_.ResolveObjectUse(ctx);
   if (!decl) {
     throw std::runtime_error(
@@ -89,7 +98,6 @@ std::any IRGenImpl::visitLVal(SysYParser::LValContext* ctx) {
                     "变量使用缺少语义绑定：" + ctx->ID()->getText()));
   }
   // 使用变量名查找存储槽位
-  std::string var_name = ctx->ID()->getText();
   auto it = storage_map_.find(var_name);
   if (it == storage_map_.end()) {
     throw std::runtime_error(
