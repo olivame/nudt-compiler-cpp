@@ -151,4 +151,14 @@ CondBranchInst* IRBuilder::CreateCondBr(Value* cond, BasicBlock* true_bb, BasicB
   return insert_block_->Append<CondBranchInst>(cond, true_bb, false_bb);
 }
 
+CallInst* IRBuilder::CreateCall(Function* func, std::vector<Value*> args, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  if (!func) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder::CreateCall 缺少目标函数"));
+  }
+  return insert_block_->Append<CallInst>(func, std::move(args), name);
+}
+
 }  // namespace ir

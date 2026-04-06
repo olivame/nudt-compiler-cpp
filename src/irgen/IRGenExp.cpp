@@ -144,9 +144,48 @@ std::any IRGenImpl::visitUnaryExp(SysYParser::UnaryExpContext* ctx) {
   }
   
   // 处理函数调用（unaryExp : ID LPAREN funcRParams? RPAREN）
-  // 当前暂不支持，留给后续扩展
   if (ctx->ID()) {
-    throw std::runtime_error(FormatError("irgen", "暂不支持函数调用"));
+    std::string func_name = ctx->ID()->getText();
+    
+    // 从 Sema 或 Module 中查找函数
+    // 目前简化处理，直接从 Module 中查找（如果是当前文件内定义的）
+    // 或者依赖 Sema 给出解析结果
+    const sem::FunctionBinding* func_binding = sema_.ResolveFunctionCall(ctx);
+    if (!func_binding) {
+      throw std::runtime_error(FormatError("irgen", "未找到函数声明：" + func_name));
+    }
+    
+    // 假设 func_binding 能够找到对应的 ir::Function*
+    // 这里如果 sema 不提供直接拿 ir::Function 的方式，需要遍历 module_.GetFunctions() 查找
+    ir::Function* target_func = nullptr;
+    for (const auto& f : module_.GetFunctions()) {
+      if (f->GetName() == func_name) {
+        target_func = f.get();
+        break;
+      }
+    }
+    
+    if (!target_func) {
+      // 可能是外部函数如 putint, getint 等
+      // 如果没有在 module_ 中，则需要创建一个只有声明的 Function
+      std::shared_ptr<ir::Type> ret_ty;
+      if (func_binding->GetReturnType()->IsInt()) {
+        ret_ty = ir::Type::GetInt32Type();
+      } else if (func_binding->GetReturnType()->IsFloat()) {
+        ret_ty = ir::Type::GetFloatType();
+      } else {
+        ret_ty = ir::Type::GetVoidType();
+      }
+      target_func = module_.CreateFunction(func_name, ret_ty);
+      // 对于外部函数，如果需要传递参数，可能还需要在 target_func 中 AddArgument，不过外部声明通常不需要形参块。
+    }
+    
+    std::vector<ir::Value*> args;
+    if (ctx->funcRParams()) {
+      args = std::any_cast<std::vector<ir::Value*>>(ctx->funcRParams()->accept(this));
+    }
+    
+    return static_cast<ir::Value*>(builder_.CreateCall(target_func, args, module_.GetContext().NextTemp()));
   }
   
   // 处理一元运算符（unaryExp : addUnaryOp unaryExp）
@@ -326,4 +365,12 @@ std::any IRGenImpl::visitCond(SysYParser::CondContext* ctx) {
     throw std::runtime_error(FormatError("irgen", "非法条件表达式"));
   }
   return ctx->lOrExp()->accept(this);
+}
+
+std::any IRGenImpl::visitFuncRParams(SysYParser::FuncRParamsContext* ctx) {
+  std::vector<ir::Value*> args;
+  for (auto* exp : ctx->exp()) {
+    args.push_back(EvalExpr(*exp));
+  }
+  return args;
 }

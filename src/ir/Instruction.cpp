@@ -231,4 +231,18 @@ Value* CondBranchInst::GetCond() const { return GetOperand(0); }
 BasicBlock* CondBranchInst::GetTrueBlock() const { return static_cast<BasicBlock*>(GetOperand(1)); }
 BasicBlock* CondBranchInst::GetFalseBlock() const { return static_cast<BasicBlock*>(GetOperand(2)); }
 
+CallInst::CallInst(Function* func, std::vector<Value*> args, std::string name)
+    : Instruction(Opcode::Call, func->GetType(), std::move(name)), func_(func), args_(std::move(args)) {
+  if (!func) {
+    throw std::runtime_error(FormatError("ir", "CallInst 缺少目标函数"));
+  }
+  AddOperand(func);
+  for (auto* arg : args_) {
+    AddOperand(arg);
+  }
+}
+
+Function* CallInst::GetFunc() const { return func_; }
+const std::vector<Value*>& CallInst::GetArgs() const { return args_; }
+
 }  // namespace ir

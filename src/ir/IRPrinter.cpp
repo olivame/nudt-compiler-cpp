@@ -22,6 +22,10 @@ static const char* TypeToString(const Type& ty) {
       return "i32";
     case Type::Kind::PtrInt32:
       return "i32*";
+    case Type::Kind::Float:
+      return "float";
+    case Type::Kind::PtrFloat:
+      return "float*";
   }
   throw std::runtime_error(FormatError("ir", "未知类型"));
 }
@@ -55,6 +59,8 @@ static const char* OpcodeToString(Opcode op) {
     case Opcode::Br:
     case Opcode::CondBr:
       return "br";
+    case Opcode::Call:
+      return "call";
   }
   return "?";
 }
@@ -81,6 +87,9 @@ static std::string ValueToString(const Value* v) {
   if (auto* ci = dynamic_cast<const ConstantInt*>(v)) {
     return std::to_string(ci->GetValue());
   }
+  if (auto* cf = dynamic_cast<const ConstantFloat*>(v)) {
+    return std::to_string(cf->GetValue());
+  }
   return v ? v->GetName() : "<null>";
 }
 
@@ -101,8 +110,13 @@ static std::string PrintLabelDef(const Value* bb) {
 
 void IRPrinter::Print(const Module& module, std::ostream& os) {
   for (const auto& func : module.GetFunctions()) {
-    os << "define " << TypeToString(*func->GetType()) << " @" << func->GetName()
-       << "() {\n";
+    os << "define " << TypeToString(*func->GetType()) << " @" << func->GetName() << "(";
+    const auto& args = func->GetArgs();
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (i > 0) os << ", ";
+      os << TypeToString(*args[i]->GetType()) << " " << args[i]->GetName();
+    }
+    os << ") {\n";
     for (const auto& bb : func->GetBlocks()) {
       if (!bb) {
         continue;
@@ -182,6 +196,22 @@ void IRPrinter::Print(const Module& module, std::ostream& os) {
             os << "  br i1 " << ValueToString(cbr->GetCond())
                << ", label " << PrintLabel(cbr->GetTrueBlock())
                << ", label " << PrintLabel(cbr->GetFalseBlock()) << "\n";
+            break;
+          }
+          case Opcode::Call: {
+            auto* call = static_cast<const CallInst*>(inst);
+            if (call->GetType()->IsVoid()) {
+              os << "  call void @" << call->GetFunc()->GetName() << "(";
+            } else {
+              os << "  " << call->GetName() << " = call " << TypeToString(*call->GetType())
+                 << " @" << call->GetFunc()->GetName() << "(";
+            }
+            for (size_t i = 0; i < call->GetArgs().size(); ++i) {
+              if (i > 0) os << ", ";
+              auto* arg = call->GetArgs()[i];
+              os << TypeToString(*arg->GetType()) << " " << ValueToString(arg);
+            }
+            os << ")\n";
             break;
           }
         }
