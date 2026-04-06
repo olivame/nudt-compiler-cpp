@@ -15,6 +15,14 @@ ConstantInt* Context::GetConstInt(int v) {
   return inserted->second.get();
 }
 
+ConstantFloat* Context::GetConstFloat(float v) {
+  auto it = const_floats_.find(v);
+  if (it != const_floats_.end()) return it->second.get();
+  auto inserted =
+      const_floats_.emplace(v, std::make_unique<ConstantFloat>(Type::GetFloatType(), v)).first;
+  return inserted->second.get();
+}
+
 std::string Context::NextTemp() {
   std::ostringstream oss;
   oss << "%t" << ++temp_index_;

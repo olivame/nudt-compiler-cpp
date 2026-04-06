@@ -38,15 +38,16 @@ std::any IRGenImpl::visitCompUnit(SysYParser::CompUnitContext* ctx) {
   if (!ctx) {
     throw std::runtime_error(FormatError("irgen", "缺少编译单元"));
   }
-  // 遍历所有 topLevelItem，找到 funcDef
+  // 遍历所有 topLevelItem
   for (auto* item : ctx->topLevelItem()) {
-    if (item && item->funcDef()) {
+    if (!item) continue;
+    if (item->funcDef()) {
       item->funcDef()->accept(this);
-      // 当前只支持单个函数，找到第一个后就返回
-      return {};
+    } else if (item->decl()) {
+      item->decl()->accept(this);
     }
   }
-  throw std::runtime_error(FormatError("irgen", "缺少函数定义"));
+  return {};
 }
 
 // 函数 IR 生成当前实现了：

@@ -83,17 +83,19 @@ class Context {
   ~Context();
   // 去重创建 i32 常量。
   ConstantInt* GetConstInt(int v);
+  ConstantFloat* GetConstFloat(float v);
 
   std::string NextTemp();
 
  private:
   std::unordered_map<int, std::unique_ptr<ConstantInt>> const_ints_;
+  std::unordered_map<float, std::unique_ptr<ConstantFloat>> const_floats_;
   int temp_index_ = -1;
 };
 
 class Type {
  public:
-  enum class Kind { Void, Int1, Int32, PtrInt32 };
+  enum class Kind { Void, Int1, Int32, PtrInt32, Float, PtrFloat };
   explicit Type(Kind k);
   // 使用静态共享对象获取类型。
   // 同一类型可直接比较返回值是否相等，例如：
@@ -102,11 +104,15 @@ class Type {
   static const std::shared_ptr<Type>& GetInt1Type();
   static const std::shared_ptr<Type>& GetInt32Type();
   static const std::shared_ptr<Type>& GetPtrInt32Type();
+  static const std::shared_ptr<Type>& GetFloatType();
+  static const std::shared_ptr<Type>& GetPtrFloatType();
   Kind GetKind() const;
   bool IsVoid() const;
   bool IsInt1() const;
   bool IsInt32() const;
   bool IsPtrInt32() const;
+  bool IsFloat() const;
+  bool IsPtrFloat() const;
 
  private:
   Kind kind_;
@@ -154,6 +160,15 @@ class ConstantInt : public ConstantValue {
   int value_{};
 };
 
+class ConstantFloat : public ConstantValue {
+ public:
+  ConstantFloat(std::shared_ptr<Type> ty, float v);
+  float GetValue() const { return value_; }
+
+ private:
+  float value_{};
+};
+
 // 后续还需要扩展更多指令类型。
 // enum class Opcode { Add, Sub, Mul, Alloca, Load, Store, Ret };
 enum class Opcode { Add, Sub, Mul, Div, Mod, Neg, Alloca, Load, Store, Ret, Cmp, Zext, Br, CondBr };
@@ -177,11 +192,17 @@ class User : public Value {
   std::vector<Value*> operands_;
 };
 
-// GlobalValue 是全局值/全局变量体系的空壳占位类。
-// 当前只补齐类层次，具体初始化器、打印和链接语义后续再补。
 class GlobalValue : public User {
  public:
   GlobalValue(std::shared_ptr<Type> ty, std::string name);
+};
+
+class GlobalVariable : public GlobalValue {
+ public:
+  GlobalVariable(std::string name, std::shared_ptr<Type> type, ConstantValue* init);
+  ConstantValue* GetInitializer() const { return init_; }
+ private:
+  ConstantValue* init_ = nullptr;
 };
 
 class Instruction : public User {
@@ -327,10 +348,14 @@ class Module {
   Function* CreateFunction(const std::string& name,
                            std::shared_ptr<Type> ret_type);
   const std::vector<std::unique_ptr<Function>>& GetFunctions() const;
+  
+  GlobalVariable* CreateGlobalVariable(const std::string& name, std::shared_ptr<Type> type, ConstantValue* init);
+  const std::vector<std::unique_ptr<GlobalVariable>>& GetGlobalVariables() const;
 
  private:
   Context context_;
   std::vector<std::unique_ptr<Function>> functions_;
+  std::vector<std::unique_ptr<GlobalVariable>> global_variables_;
 };
 
 class IRBuilder {
@@ -348,6 +373,7 @@ class IRBuilder {
   BinaryInst* CreateMul(Value* lhs, Value* rhs, const std::string& name);
   UnaryInst* CreateNeg(Value* operand, const std::string& name);
   AllocaInst* CreateAllocaI32(const std::string& name);
+  AllocaInst* CreateAllocaFloat(const std::string& name);
   LoadInst* CreateLoad(Value* ptr, const std::string& name);
   StoreInst* CreateStore(Value* val, Value* ptr);
   ReturnInst* CreateRet(Value* v);
