@@ -24,6 +24,10 @@ bool Value::IsInt32() const { return type_ && type_->IsInt32(); }
 
 bool Value::IsPtrInt32() const { return type_ && type_->IsPtrInt32(); }
 
+bool Value::IsFloat() const { return type_ && type_->IsFloat(); }
+
+bool Value::IsPtrFloat() const { return type_ && type_->IsPtrFloat(); }
+
 bool Value::IsConstant() const {
   return dynamic_cast<const ConstantValue*>(this) != nullptr;
 }
@@ -38,6 +42,10 @@ bool Value::IsUser() const {
 
 bool Value::IsFunction() const {
   return dynamic_cast<const Function*>(this) != nullptr;
+}
+
+bool Value::IsArgument() const {
+  return dynamic_cast<const Argument*>(this) != nullptr;
 }
 
 void Value::AddUse(User* user, size_t operand_index) {
@@ -76,10 +84,29 @@ void Value::ReplaceAllUsesWith(Value* new_value) {
   }
 }
 
+Argument::Argument(std::shared_ptr<Type> ty, std::string name, Function* parent, size_t arg_no)
+    : Value(std::move(ty), std::move(name)), parent_(parent), arg_no_(arg_no) {}
+
+Function* Argument::GetParent() const { return parent_; }
+
+size_t Argument::GetArgNo() const { return arg_no_; }
+
 ConstantValue::ConstantValue(std::shared_ptr<Type> ty, std::string name)
     : Value(std::move(ty), std::move(name)) {}
 
 ConstantInt::ConstantInt(std::shared_ptr<Type> ty, int v)
     : ConstantValue(std::move(ty), ""), value_(v) {}
+
+ConstantFloat::ConstantFloat(std::shared_ptr<Type> ty, float v)
+    : ConstantValue(std::move(ty), ""), value_(v) {}
+
+ConstantArray::ConstantArray(std::shared_ptr<Type> ty, std::vector<ConstantValue*> elements)
+    : ConstantValue(std::move(ty), ""), elements_(std::move(elements)) {}
+
+ConstantZero::ConstantZero(std::shared_ptr<Type> ty)
+    : ConstantValue(std::move(ty), "") {}
+
+GlobalVariable::GlobalVariable(std::string name, std::shared_ptr<Type> type, ConstantValue* init)
+    : GlobalValue(std::move(type), std::move(name)), init_(init) {}
 
 }  // namespace ir

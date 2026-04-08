@@ -49,6 +49,21 @@ AllocaInst* IRBuilder::CreateAllocaI32(const std::string& name) {
   return insert_block_->Append<AllocaInst>(Type::GetPtrInt32Type(), name);
 }
 
+AllocaInst* IRBuilder::CreateAllocaFloat(const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  return insert_block_->Append<AllocaInst>(Type::GetPtrFloatType(), name);
+}
+
+AllocaInst* IRBuilder::CreateAlloca(std::shared_ptr<Type> ty, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  auto ptr_ty = Type::GetPointerType(ty);
+  return insert_block_->Append<AllocaInst>(ptr_ty, name);
+}
+
 LoadInst* IRBuilder::CreateLoad(Value* ptr, const std::string& name) {
   if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
@@ -57,7 +72,8 @@ LoadInst* IRBuilder::CreateLoad(Value* ptr, const std::string& name) {
     throw std::runtime_error(
         FormatError("ir", "IRBuilder::CreateLoad 缺少 ptr"));
   }
-  return insert_block_->Append<LoadInst>(Type::GetInt32Type(), ptr, name);
+  auto val_ty = ptr->GetType()->GetPointedType();
+  return insert_block_->Append<LoadInst>(val_ty, ptr, name);
 }
 
 StoreInst* IRBuilder::CreateStore(Value* val, Value* ptr) {
@@ -79,10 +95,6 @@ ReturnInst* IRBuilder::CreateRet(Value* v) {
   if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
-  if (!v) {
-    throw std::runtime_error(
-        FormatError("ir", "IRBuilder::CreateRet 缺少返回值"));
-  }
   return insert_block_->Append<ReturnInst>(Type::GetVoidType(), v);
 }
 
@@ -101,15 +113,25 @@ UnaryInst* IRBuilder::CreateNeg(Value* operand, const std::string& name) {
   if (!operand) {
     throw std::runtime_error(FormatError("ir", "IRBuilder::CreateNeg 缺少操作数"));
   }
-  return insert_block_->Append<UnaryInst>(Opcode::Neg, Type::GetInt32Type(), operand, name);
+  auto val_ty = (operand->GetType() && operand->GetType()->IsFloat()) ? Type::GetFloatType() : Type::GetInt32Type();
+  return insert_block_->Append<UnaryInst>(Opcode::Neg, val_ty, operand, name);
 }
 
-CmpInst* IRBuilder::CreateCmp(CmpOp op, Value* lhs, Value* rhs, const std::string& name) {
+Instruction* IRBuilder::CreateCmp(CmpOp op, Value* lhs, Value* rhs, const std::string& name) {
   if (!insert_block_) {
     throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
   }
   if (!lhs || !rhs) {
     throw std::runtime_error(FormatError("ir", "IRBuilder::CreateCmp 缺少操作数"));
+  }
+  if (lhs->GetType()->IsFloat() || rhs->GetType()->IsFloat()) {
+    if (!lhs->GetType()->IsFloat()) {
+      lhs = CreateSIToFP(lhs, ctx_.NextTemp());
+    }
+    if (!rhs->GetType()->IsFloat()) {
+      rhs = CreateSIToFP(rhs, ctx_.NextTemp());
+    }
+    return insert_block_->Append<FCmpInst>(op, lhs, rhs, name);
   }
   return insert_block_->Append<CmpInst>(op, lhs, rhs, name);
 }
@@ -142,6 +164,37 @@ CondBranchInst* IRBuilder::CreateCondBr(Value* cond, BasicBlock* true_bb, BasicB
     throw std::runtime_error(FormatError("ir", "IRBuilder::CreateCondBr 缺少操作数"));
   }
   return insert_block_->Append<CondBranchInst>(cond, true_bb, false_bb);
+}
+
+CallInst* IRBuilder::CreateCall(Function* func, std::vector<Value*> args, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  if (!func) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder::CreateCall 缺少目标函数"));
+  }
+  return insert_block_->Append<CallInst>(func, std::move(args), name);
+}
+
+GEPInst* IRBuilder::CreateGEP(std::shared_ptr<Type> ty, Value* ptr, std::vector<Value*> indices, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  return insert_block_->Append<GEPInst>(ty, ptr, std::move(indices), name);
+}
+
+SIToFPInst* IRBuilder::CreateSIToFP(Value* val, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  return insert_block_->Append<SIToFPInst>(Type::GetFloatType(), val, name);
+}
+
+FPToSIInst* IRBuilder::CreateFPToSI(Value* val, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  return insert_block_->Append<FPToSIInst>(Type::GetInt32Type(), val, name);
 }
 
 }  // namespace ir

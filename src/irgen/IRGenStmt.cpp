@@ -35,12 +35,44 @@ std::any IRGenImpl::visitStmt(SysYParser::StmtContext* ctx) {
           FormatError("irgen", "变量使用缺少语义绑定：" + lval_ctx->ID()->getText()));
     }
     std::string var_name = lval_ctx->ID()->getText();
-    auto it = storage_map_.find(var_name);
-    if (it == storage_map_.end()) {
+    ir::Value* slot = FindStorage(var_name);
+    if (!slot) {
       throw std::runtime_error(
           FormatError("irgen", "变量声明缺少存储槽位：" + var_name));
     }
-    builder_.CreateStore(rhs, it->second);
+    
+    ir::Value* ptr = slot;
+    auto ptr_ty = ptr->GetType();
+    bool is_param = false;
+    // If it's a pointer to a pointer (function parameter case), load the pointer value first
+    if (ptr_ty->IsPointer() && ptr_ty->GetPointedType()->IsPointer()) {
+      ptr = builder_.CreateLoad(ptr, module_.GetContext().NextTemp());
+      is_param = true;
+    }
+    if (ptr->IsArgument()) is_param = true;
+
+    if (!lval_ctx->exp().empty()) {
+      std::vector<ir::Value*> indices;
+      if (ptr->GetType()->IsPointer() && ptr->GetType()->GetPointedType()->IsArray()) {
+         if (!is_param) {
+            indices.push_back(builder_.CreateConstInt(0));
+         }
+      }
+      for (auto* exp_ctx : lval_ctx->exp()) {
+        indices.push_back(EvalExpr(*exp_ctx));
+      }
+      auto res_ptr_ty = GetGEPResultType(ptr, indices);
+      ptr = builder_.CreateGEP(res_ptr_ty, ptr, indices, module_.GetContext().NextTemp());
+    }
+
+    // Implicit conversion for assignment
+    if ((ptr->GetType()->IsPtrFloat() || (ptr->GetType()->IsArray() && ptr->GetType()->GetElementType()->IsFloat())) && !rhs->GetType()->IsFloat()) {
+      rhs = builder_.CreateSIToFP(rhs, module_.GetContext().NextTemp());
+    } else if ((ptr->GetType()->IsPtrInt32() || (ptr->GetType()->IsArray() && ptr->GetType()->GetElementType()->IsInt32())) && rhs->GetType()->IsFloat()) {
+      rhs = builder_.CreateFPToSI(rhs, module_.GetContext().NextTemp());
+    }
+
+    builder_.CreateStore(rhs, ptr);
     return BlockFlow::Continue;
   }
   
@@ -49,6 +81,9 @@ std::any IRGenImpl::visitStmt(SysYParser::StmtContext* ctx) {
     // cond_val must be i1, if it's not we need to check if it's != 0
     if (cond_val->GetType()->IsInt32()) {
       ir::Value* zero = builder_.CreateConstInt(0);
+      cond_val = builder_.CreateCmp(ir::CmpOp::Ne, cond_val, zero, module_.GetContext().NextTemp());
+    } else if (cond_val->GetType()->IsFloat()) {
+      ir::Value* zero = module_.GetContext().GetConstFloat(0.0f);
       cond_val = builder_.CreateCmp(ir::CmpOp::Ne, cond_val, zero, module_.GetContext().NextTemp());
     }
     
@@ -87,6 +122,9 @@ std::any IRGenImpl::visitStmt(SysYParser::StmtContext* ctx) {
     ir::Value* cond_val = std::any_cast<ir::Value*>(ctx->cond()->accept(this));
     if (cond_val->GetType()->IsInt32()) {
       ir::Value* zero = builder_.CreateConstInt(0);
+      cond_val = builder_.CreateCmp(ir::CmpOp::Ne, cond_val, zero, module_.GetContext().NextTemp());
+    } else if (cond_val->GetType()->IsFloat()) {
+      ir::Value* zero = module_.GetContext().GetConstFloat(0.0f);
       cond_val = builder_.CreateCmp(ir::CmpOp::Ne, cond_val, zero, module_.GetContext().NextTemp());
     }
     builder_.CreateCondBr(cond_val, body_bb, exit_bb);
@@ -128,9 +166,15 @@ std::any IRGenImpl::visitStmt(SysYParser::StmtContext* ctx) {
   if (ctx->RETURN()) {
     if (ctx->exp()) {
       ir::Value* v = EvalExpr(*ctx->exp());
+      // Handle return type conversion if necessary
+      if (func_->GetType()->IsFloat() && !v->GetType()->IsFloat()) {
+        v = builder_.CreateSIToFP(v, module_.GetContext().NextTemp());
+      } else if (func_->GetType()->IsInt32() && v->GetType()->IsFloat()) {
+        v = builder_.CreateFPToSI(v, module_.GetContext().NextTemp());
+      }
       builder_.CreateRet(v);
     } else {
-      throw std::runtime_error(FormatError("irgen", "暂不支持 void return"));
+      builder_.CreateRet(nullptr); // nullptr for void ret
     }
     return BlockFlow::Terminated;
   }

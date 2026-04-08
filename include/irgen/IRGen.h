@@ -29,6 +29,8 @@ class IRGenImpl final : public SysYBaseVisitor {
   std::any visitBlock(SysYParser::BlockContext* ctx) override;
   std::any visitBlockItem(SysYParser::BlockItemContext* ctx) override;
   std::any visitDecl(SysYParser::DeclContext* ctx) override;
+  std::any visitConstDecl(SysYParser::ConstDeclContext* ctx) override;
+  std::any visitConstDef(SysYParser::ConstDefContext* ctx) override;
   std::any visitStmt(SysYParser::StmtContext* ctx) override;
   std::any visitVarDef(SysYParser::VarDefContext* ctx) override;
   std::any visitPrimaryExp(SysYParser::PrimaryExpContext* ctx) override;
@@ -43,6 +45,7 @@ class IRGenImpl final : public SysYBaseVisitor {
   std::any visitLOrExp(SysYParser::LOrExpContext* ctx) override;
   std::any visitCondUnaryExp(SysYParser::CondUnaryExpContext* ctx) override;
   std::any visitCond(SysYParser::CondContext* ctx) override;
+  std::any visitFuncRParams(SysYParser::FuncRParamsContext* ctx) override;
 
  private:
   enum class BlockFlow {
@@ -52,13 +55,51 @@ class IRGenImpl final : public SysYBaseVisitor {
 
   BlockFlow VisitBlockItemResult(SysYParser::BlockItemContext& item);
   ir::Value* EvalExpr(SysYParser::ExpContext& expr);
+  ir::ConstantValue* EvaluateConst(antlr4::tree::ParseTree* tree);
+  int EvaluateConstInt(SysYParser::ConstExpContext* ctx);
+  int EvaluateConstInt(SysYParser::ExpContext* ctx);
+
+  std::shared_ptr<ir::Type> GetGEPResultType(ir::Value* ptr, const std::vector<ir::Value*>& indices);
+
+  // Flatten array initializers
+  void FlattenInitVal(SysYParser::InitValContext* ctx, 
+                      const std::vector<int>& dims, 
+                      const std::vector<int>& sub_sizes,
+                      int dim_idx,
+                      size_t& current_pos,
+                      std::vector<ir::Value*>& results,
+                      bool is_float);
+  
+  void FlattenConstInitVal(SysYParser::ConstInitValContext* ctx, 
+                           const std::vector<int>& dims, 
+                           const std::vector<int>& sub_sizes,
+                           int dim_idx,
+                           size_t& current_pos,
+                           std::vector<ir::ConstantValue*>& results,
+                           bool is_float);
 
   ir::Module& module_;
   const SemanticContext& sema_;
   ir::Function* func_;
   ir::IRBuilder builder_;
-  // 名称绑定由 Sema 负责；IRGen 只维护"变量名 -> 存储槽位"的代码生成状态。
-  std::unordered_map<std::string, ir::Value*> storage_map_;
+  // 考虑到嵌套作用域（全局、函数、语句块），使用 vector 模拟栈来管理 storage_map_ 和 const_values_
+  std::vector<std::unordered_map<std::string, ir::Value*>> storage_map_stack_;
+  std::vector<std::unordered_map<std::string, ir::ConstantValue*>> const_values_stack_;
+
+  // 用于在栈中查找变量
+  ir::Value* FindStorage(const std::string& name) const {
+    for (auto it = storage_map_stack_.rbegin(); it != storage_map_stack_.rend(); ++it) {
+      if (it->count(name)) return it->at(name);
+    }
+    return nullptr;
+  }
+  
+  ir::ConstantValue* FindConst(const std::string& name) const {
+    for (auto it = const_values_stack_.rbegin(); it != const_values_stack_.rend(); ++it) {
+      if (it->count(name)) return it->at(name);
+    }
+    return nullptr;
+  }
 
   // 用于 break 和 continue 跳转的目标位置
   ir::BasicBlock* current_loop_cond_bb_ = nullptr;

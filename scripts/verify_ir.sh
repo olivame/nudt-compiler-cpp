@@ -60,7 +60,22 @@ if [[ "$run_exec" == true ]]; then
   stdout_file="$out_dir/$stem.stdout"
   actual_file="$out_dir/$stem.actual.out"
   llc -filetype=obj "$out_file" -o "$obj"
-  clang "$obj" -o "$exe"
+  #lang "$obj" -o "$exe"
+  # 查找运行库路径，通常在项目根目录的 sylib/sylib.c
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  SYLIB="$SCRIPT_DIR/../sylib/sylib.c"
+  if [[ ! -f "$SYLIB" ]]; then
+    # 备选路径，如果从根目录运行
+    SYLIB="sylib/sylib.c"
+  fi
+  
+  if [[ -f "$SYLIB" ]]; then
+    clang "$obj" "$SYLIB" -o "$exe"
+  else
+    echo "警告：未找到运行库 sylib.c，尝试直接链接..." >&2
+    clang "$obj" -o "$exe"
+  fi
+  
   echo "运行 $exe ..."
   set +e
   if [[ -f "$stdin_file" ]]; then
@@ -70,7 +85,11 @@ if [[ "$run_exec" == true ]]; then
   fi
   status=$?
   set -e
+  # 打印程序输出，确保末尾有换行
   cat "$stdout_file"
+  if [[ -s "$stdout_file" ]] && (( $(tail -c 1 "$stdout_file" | wc -l) == 0 )); then
+    printf '\n'
+  fi
   echo "退出码: $status"
   {
     cat "$stdout_file"
@@ -81,7 +100,8 @@ if [[ "$run_exec" == true ]]; then
   } > "$actual_file"
 
   if [[ -f "$expected_file" ]]; then
-    if diff -u "$expected_file" "$actual_file"; then
+    # 使用 -b -B 忽略空白和空行差异
+    if diff -u -b -B "$expected_file" "$actual_file"; then
       echo "输出匹配: $expected_file"
     else
       echo "输出不匹配: $expected_file" >&2

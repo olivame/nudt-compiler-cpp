@@ -87,9 +87,9 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     case ir::Opcode::Sub:
     case ir::Opcode::Mul:
       throw std::runtime_error(FormatError("mir", "暂不支持该二元运算"));
+    default:
+      throw std::runtime_error(FormatError("mir", "暂不支持该 IR 指令"));
   }
-
-  throw std::runtime_error(FormatError("mir", "暂不支持该 IR 指令"));
 }
 
 }  // namespace
