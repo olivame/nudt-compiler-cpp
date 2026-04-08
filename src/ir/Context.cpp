@@ -23,6 +23,20 @@ ConstantFloat* Context::GetConstFloat(float v) {
   return inserted->second.get();
 }
 
+ConstantArray* Context::GetConstArray(std::shared_ptr<Type> ty, std::vector<ConstantValue*> elements) {
+  auto ca = std::make_unique<ConstantArray>(std::move(ty), std::move(elements));
+  auto* ptr = ca.get();
+  const_arrays_.push_back(std::move(ca));
+  return ptr;
+}
+
+ConstantZero* Context::GetConstZero(std::shared_ptr<Type> ty) {
+  auto cz = std::make_unique<ConstantZero>(std::move(ty));
+  auto* ptr = cz.get();
+  const_zeros_.push_back(std::move(cz));
+  return ptr;
+}
+
 std::string Context::NextTemp() {
   std::ostringstream oss;
   oss << "%t" << ++temp_index_;

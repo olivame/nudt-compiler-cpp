@@ -156,12 +156,21 @@ class SemaVisitor final : public SysYBaseVisitor {
       ThrowSemaError(ctx, "缺少编译单元");
     }
 
-    CollectFunctions(*ctx);
+    // 第一遍：处理所有全局声明
     for (auto* item : ctx->topLevelItem()) {
-      if (!item) {
-        continue;
+      if (item && item->decl()) {
+        item->decl()->accept(this);
       }
-      item->accept(this);
+    }
+
+    // 第二遍：收集所有函数签名
+    CollectFunctions(*ctx);
+
+    // 第三遍：处理所有函数体
+    for (auto* item : ctx->topLevelItem()) {
+      if (item && item->funcDef()) {
+        item->funcDef()->accept(this);
+      }
     }
 
     const FunctionBinding* main = sema_.ResolveFunction("main");

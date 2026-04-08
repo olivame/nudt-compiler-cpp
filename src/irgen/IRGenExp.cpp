@@ -24,6 +24,38 @@ ir::Value* IRGenImpl::EvalExpr(SysYParser::ExpContext& expr) {
   return std::any_cast<ir::Value*>(expr.accept(this));
 }
 
+ir::ConstantValue* IRGenImpl::EvaluateConst(antlr4::tree::ParseTree* tree) {
+  auto val = std::any_cast<ir::Value*>(tree->accept(this));
+  auto* cval = dynamic_cast<ir::ConstantValue*>(val);
+  if (!cval) throw std::runtime_error("Not a constant expression");
+  return cval;
+}
+
+int IRGenImpl::EvaluateConstInt(SysYParser::ConstExpContext* ctx) {
+  if (!ctx) return 0;
+  auto* val = EvaluateConst(ctx->addExp());
+  if (auto* ci = dynamic_cast<ir::ConstantInt*>(val)) return ci->GetValue();
+  if (auto* cf = dynamic_cast<ir::ConstantFloat*>(val)) return (int)cf->GetValue();
+  return 0;
+}
+
+int IRGenImpl::EvaluateConstInt(SysYParser::ExpContext* ctx) {
+  if (!ctx) return 0;
+  auto* val = EvaluateConst(ctx);
+  if (auto* ci = dynamic_cast<ir::ConstantInt*>(val)) return ci->GetValue();
+  if (auto* cf = dynamic_cast<ir::ConstantFloat*>(val)) return (int)cf->GetValue();
+  return 0;
+}
+
+std::shared_ptr<ir::Type> IRGenImpl::GetGEPResultType(ir::Value* ptr, const std::vector<ir::Value*>& indices) {
+  auto cur_ty = ptr->GetType()->GetPointedType();
+  for (size_t i = 1; i < indices.size(); ++i) {
+    if (cur_ty->IsArray()) {
+      cur_ty = cur_ty->GetElementType();
+    }
+  }
+  return ir::Type::GetPointerType(cur_ty);
+}
 
 std::any IRGenImpl::visitPrimaryExp(SysYParser::PrimaryExpContext* ctx) {
   if (!ctx) {
@@ -33,28 +65,9 @@ std::any IRGenImpl::visitPrimaryExp(SysYParser::PrimaryExpContext* ctx) {
   if (ctx->exp()) {
     return EvalExpr(*ctx->exp());
   }
-  // 处理 lVal（变量使用）- 交给 visitLVal 处理
+  // 处理 lVal（变量使用）
   if (ctx->lVal()) {
-    // 直接在这里处理变量读取，避免 accept 调用可能导致的问题
-    auto* lval_ctx = ctx->lVal();
-    if (!lval_ctx || !lval_ctx->ID()) {
-      throw std::runtime_error(FormatError("irgen", "当前仅支持普通整型变量"));
-    }
-    const auto* decl = sema_.ResolveObjectUse(lval_ctx);
-    if (!decl) {
-      throw std::runtime_error(
-          FormatError("irgen",
-                      "变量使用缺少语义绑定：" + lval_ctx->ID()->getText()));
-    }
-    std::string var_name = lval_ctx->ID()->getText();
-    ir::Value* slot = FindStorage(var_name);
-    if (!slot) {
-      throw std::runtime_error(
-          FormatError("irgen",
-                      "变量声明缺少存储槽位：" + var_name));
-    }
-    return static_cast<ir::Value*>(
-        builder_.CreateLoad(slot, module_.GetContext().NextTemp()));
+    return ctx->lVal()->accept(this);
   }
   // 处理 number
   if (ctx->number()) {
@@ -90,32 +103,73 @@ std::any IRGenImpl::visitNumber(SysYParser::NumberContext* ctx) {
 // 因此当前 IRGen 自己不再做名字查找，而是直接消费 Sema 的绑定结果。
 std::any IRGenImpl::visitLVal(SysYParser::LValContext* ctx) {
   if (!ctx || !ctx->ID()) {
-    throw std::runtime_error(FormatError("irgen", "当前仅支持普通整型变量"));
+    throw std::runtime_error(FormatError("irgen", "非法左值"));
   }
   
   std::string var_name = ctx->ID()->getText();
   
-  // 优先检查是否为已记录的常量，如果是则直接返回常量值，不再生成 Load 指令
+  // 优先检查是否为已记录的常量
   ir::ConstantValue* const_val = FindConst(var_name);
-  if (const_val) {
+  if (const_val && ctx->exp().empty()) {
     return static_cast<ir::Value*>(const_val);
   }
   
-  const auto* decl = sema_.ResolveObjectUse(ctx);
-  if (!decl) {
+  const auto* binding = sema_.ResolveObjectUse(ctx);
+  if (!binding) {
     throw std::runtime_error(
-        FormatError("irgen",
-                    "变量使用缺少语义绑定：" + ctx->ID()->getText()));
+        FormatError("irgen", "变量使用缺少语义绑定：" + var_name));
   }
-  // 使用变量名查找存储槽位
+
   ir::Value* slot = FindStorage(var_name);
   if (!slot) {
     throw std::runtime_error(
-        FormatError("irgen",
-                    "变量声明缺少存储槽位：" + var_name));
+        FormatError("irgen", "变量声明缺少存储槽位：" + var_name));
   }
-  return static_cast<ir::Value*>(
-      builder_.CreateLoad(slot, module_.GetContext().NextTemp()));
+
+  ir::Value* ptr = slot;
+  auto ptr_ty = ptr->GetType();
+  bool is_param = false;
+  // If it's a pointer to a pointer (function parameter case), load the pointer value first
+  if (ptr_ty->IsPointer() && ptr_ty->GetPointedType()->IsPointer()) {
+    ptr = builder_.CreateLoad(ptr, module_.GetContext().NextTemp());
+    is_param = true;
+  } else if (ptr->IsArgument()) {
+    is_param = true;
+  }
+
+  // Determine if the result of this LVal is a scalar or an array
+  bool result_is_scalar = (ctx->exp().size() == binding->dimensions.size());
+
+  if (!ctx->exp().empty()) {
+    std::vector<ir::Value*> indices;
+    // If it's a local array, we need leading 0
+    if (ptr->GetType()->IsPointer() && ptr->GetType()->GetPointedType()->IsArray()) {
+       if (!is_param) {
+          indices.push_back(builder_.CreateConstInt(0));
+       }
+    }
+    
+    for (auto* exp_ctx : ctx->exp()) {
+       indices.push_back(EvalExpr(*exp_ctx));
+    }
+    
+    auto res_ptr_ty = GetGEPResultType(ptr, indices);
+    ptr = builder_.CreateGEP(res_ptr_ty, ptr, indices, module_.GetContext().NextTemp());
+  }
+
+  if (result_is_scalar) {
+    return static_cast<ir::Value*>(builder_.CreateLoad(ptr, module_.GetContext().NextTemp()));
+  } else {
+    // Decay ptr to the first element of the sub-array
+    while (ptr->GetType()->GetPointedType()->IsArray()) {
+      std::vector<ir::Value*> d_indices;
+      d_indices.push_back(builder_.CreateConstInt(0));
+      d_indices.push_back(builder_.CreateConstInt(0));
+      auto d_res_ty = GetGEPResultType(ptr, d_indices);
+      ptr = builder_.CreateGEP(d_res_ty, ptr, d_indices, module_.GetContext().NextTemp());
+    }
+    return ptr;
+  }
 }
 
 
@@ -137,6 +191,43 @@ std::any IRGenImpl::visitAddExp(SysYParser::AddExpContext* ctx) {
   ir::Value* lhs = std::any_cast<ir::Value*>(ctx->addExp()->accept(this));
   ir::Value* rhs = std::any_cast<ir::Value*>(ctx->mulExp()->accept(this));
   
+  if (lhs->IsConstant() && rhs->IsConstant()) {
+      auto* cl = static_cast<ir::ConstantValue*>(lhs);
+      auto* cr = static_cast<ir::ConstantValue*>(rhs);
+      if (auto* cil = dynamic_cast<ir::ConstantInt*>(cl)) {
+        if (auto* cir = dynamic_cast<ir::ConstantInt*>(cr)) {
+          if (ctx->ADD()) return static_cast<ir::Value*>(module_.GetContext().GetConstInt(cil->GetValue() + cir->GetValue()));
+          if (ctx->SUB()) return static_cast<ir::Value*>(module_.GetContext().GetConstInt(cil->GetValue() - cir->GetValue()));
+        }
+      }
+    }
+
+    // Implicit conversion
+    if (lhs->GetType()->IsFloat() && !rhs->GetType()->IsFloat()) {
+      if (rhs->IsConstant()) {
+         rhs = module_.GetContext().GetConstFloat((float)static_cast<ir::ConstantInt*>(rhs)->GetValue());
+      } else {
+         rhs = builder_.CreateSIToFP(rhs, module_.GetContext().NextTemp());
+      }
+    } else if (!lhs->GetType()->IsFloat() && rhs->GetType()->IsFloat()) {
+      if (lhs->IsConstant()) {
+         lhs = module_.GetContext().GetConstFloat((float)static_cast<ir::ConstantInt*>(lhs)->GetValue());
+      } else {
+         lhs = builder_.CreateSIToFP(lhs, module_.GetContext().NextTemp());
+      }
+    }
+
+    if (lhs->IsConstant() && rhs->IsConstant()) {
+      auto* cl = static_cast<ir::ConstantValue*>(lhs);
+      auto* cr = static_cast<ir::ConstantValue*>(rhs);
+      if (auto* cfl = dynamic_cast<ir::ConstantFloat*>(cl)) {
+        if (auto* cfr = dynamic_cast<ir::ConstantFloat*>(cr)) {
+          if (ctx->ADD()) return static_cast<ir::Value*>(module_.GetContext().GetConstFloat(cfl->GetValue() + cfr->GetValue()));
+          if (ctx->SUB()) return static_cast<ir::Value*>(module_.GetContext().GetConstFloat(cfl->GetValue() - cfr->GetValue()));
+        }
+      }
+    }
+
   ir::Opcode op = ir::Opcode::Add;
   if (ctx->ADD()) {
     op = ir::Opcode::Add;
@@ -195,12 +286,31 @@ std::any IRGenImpl::visitUnaryExp(SysYParser::UnaryExpContext* ctx) {
         ret_ty = ir::Type::GetVoidType();
       }
       target_func = module_.CreateFunction(func_name, ret_ty);
-      // 对于外部函数，如果需要传递参数，可能还需要在 target_func 中 AddArgument，不过外部声明通常不需要形参块。
+      // 对于外部函数，需要传递参数，可能还需要在 target_func 中 AddArgument
+      for (const auto& param : func_binding->params) {
+        std::shared_ptr<ir::Type> p_ty;
+        if (param.type == SemanticType::Int) {
+          p_ty = param.dimensions.empty() && !param.is_array_param ? ir::Type::GetInt32Type() : ir::Type::GetPtrInt32Type();
+        } else {
+          p_ty = param.dimensions.empty() && !param.is_array_param ? ir::Type::GetFloatType() : ir::Type::GetPtrFloatType();
+        }
+        target_func->AddArgument(p_ty, param.name);
+      }
     }
     
     std::vector<ir::Value*> args;
     if (ctx->funcRParams()) {
       args = std::any_cast<std::vector<ir::Value*>>(ctx->funcRParams()->accept(this));
+    }
+    
+    // Implicit conversion for function arguments
+    const auto& formal_args = target_func->GetArgs();
+    for (size_t i = 0; i < std::min(args.size(), formal_args.size()); ++i) {
+      if (formal_args[i]->GetType()->IsFloat() && !args[i]->GetType()->IsFloat()) {
+        args[i] = builder_.CreateSIToFP(args[i], module_.GetContext().NextTemp());
+      } else if (formal_args[i]->GetType()->IsInt32() && args[i]->GetType()->IsFloat()) {
+        args[i] = builder_.CreateFPToSI(args[i], module_.GetContext().NextTemp());
+      }
     }
     
     return static_cast<ir::Value*>(builder_.CreateCall(target_func, args, module_.GetContext().NextTemp()));
@@ -210,6 +320,19 @@ std::any IRGenImpl::visitUnaryExp(SysYParser::UnaryExpContext* ctx) {
   if (ctx->addUnaryOp() && ctx->unaryExp()) {
     ir::Value* operand = std::any_cast<ir::Value*>(ctx->unaryExp()->accept(this));
     
+    // Constant folding for unary op
+    if (operand->IsConstant()) {
+      if (ctx->addUnaryOp()->SUB()) {
+        if (auto* ci = dynamic_cast<ir::ConstantInt*>(operand)) {
+          return static_cast<ir::Value*>(module_.GetContext().GetConstInt(-ci->GetValue()));
+        } else if (auto* cf = dynamic_cast<ir::ConstantFloat*>(operand)) {
+          return static_cast<ir::Value*>(module_.GetContext().GetConstFloat(-cf->GetValue()));
+        }
+      } else {
+        return operand;
+      }
+    }
+
     // 判断是正号还是负号
     if (ctx->addUnaryOp()->SUB()) {
       // 负号：如果是整数生成 sub 0, operand，浮点数生成 fsub 0.0, operand
@@ -252,6 +375,45 @@ std::any IRGenImpl::visitMulExp(SysYParser::MulExpContext* ctx) {
   ir::Value* lhs = std::any_cast<ir::Value*>(ctx->mulExp()->accept(this));
   ir::Value* rhs = std::any_cast<ir::Value*>(ctx->unaryExp()->accept(this));
   
+  // Constant folding
+  if (lhs->IsConstant() && rhs->IsConstant()) {
+    auto* cl = static_cast<ir::ConstantValue*>(lhs);
+    auto* cr = static_cast<ir::ConstantValue*>(rhs);
+    if (auto* cil = dynamic_cast<ir::ConstantInt*>(cl)) {
+      if (auto* cir = dynamic_cast<ir::ConstantInt*>(cr)) {
+        if (ctx->MUL()) return static_cast<ir::Value*>(module_.GetContext().GetConstInt(cil->GetValue() * cir->GetValue()));
+        if (ctx->DIV()) return static_cast<ir::Value*>(module_.GetContext().GetConstInt(cil->GetValue() / cir->GetValue()));
+        if (ctx->MOD()) return static_cast<ir::Value*>(module_.GetContext().GetConstInt(cil->GetValue() % cir->GetValue()));
+      }
+    }
+  }
+
+  // Implicit conversion
+  if (lhs->GetType()->IsFloat() && !rhs->GetType()->IsFloat()) {
+    if (rhs->IsConstant()) {
+       rhs = module_.GetContext().GetConstFloat((float)static_cast<ir::ConstantInt*>(rhs)->GetValue());
+    } else {
+       rhs = builder_.CreateSIToFP(rhs, module_.GetContext().NextTemp());
+    }
+  } else if (!lhs->GetType()->IsFloat() && rhs->GetType()->IsFloat()) {
+    if (lhs->IsConstant()) {
+       lhs = module_.GetContext().GetConstFloat((float)static_cast<ir::ConstantInt*>(lhs)->GetValue());
+    } else {
+       lhs = builder_.CreateSIToFP(lhs, module_.GetContext().NextTemp());
+    }
+  }
+
+  if (lhs->IsConstant() && rhs->IsConstant()) {
+     auto* cl = static_cast<ir::ConstantValue*>(lhs);
+     auto* cr = static_cast<ir::ConstantValue*>(rhs);
+     if (auto* cfl = dynamic_cast<ir::ConstantFloat*>(cl)) {
+       if (auto* cfr = dynamic_cast<ir::ConstantFloat*>(cr)) {
+         if (ctx->MUL()) return static_cast<ir::Value*>(module_.GetContext().GetConstFloat(cfl->GetValue() * cfr->GetValue()));
+         if (ctx->DIV()) return static_cast<ir::Value*>(module_.GetContext().GetConstFloat(cfl->GetValue() / cfr->GetValue()));
+       }
+     }
+   }
+
   ir::Opcode op = ir::Opcode::Mul;
   if (ctx->MUL()) {
     op = ir::Opcode::Mul;
@@ -276,6 +438,13 @@ std::any IRGenImpl::visitRelExp(SysYParser::RelExpContext* ctx) {
   if (lhs->GetType()->IsInt1()) lhs = builder_.CreateZext(lhs, module_.GetContext().NextTemp());
   if (rhs->GetType()->IsInt1()) rhs = builder_.CreateZext(rhs, module_.GetContext().NextTemp());
   
+  // Implicit conversion
+  if (lhs->GetType()->IsFloat() && !rhs->GetType()->IsFloat()) {
+    rhs = builder_.CreateSIToFP(rhs, module_.GetContext().NextTemp());
+  } else if (!lhs->GetType()->IsFloat() && rhs->GetType()->IsFloat()) {
+    lhs = builder_.CreateSIToFP(lhs, module_.GetContext().NextTemp());
+  }
+
   ir::CmpOp op;
   if (ctx->LT()) op = ir::CmpOp::Lt;
   else if (ctx->GT()) op = ir::CmpOp::Gt;
@@ -295,6 +464,13 @@ std::any IRGenImpl::visitEqExp(SysYParser::EqExpContext* ctx) {
   if (lhs->GetType()->IsInt1()) lhs = builder_.CreateZext(lhs, module_.GetContext().NextTemp());
   if (rhs->GetType()->IsInt1()) rhs = builder_.CreateZext(rhs, module_.GetContext().NextTemp());
   
+  // Implicit conversion
+  if (lhs->GetType()->IsFloat() && !rhs->GetType()->IsFloat()) {
+    rhs = builder_.CreateSIToFP(rhs, module_.GetContext().NextTemp());
+  } else if (!lhs->GetType()->IsFloat() && rhs->GetType()->IsFloat()) {
+    lhs = builder_.CreateSIToFP(lhs, module_.GetContext().NextTemp());
+  }
+
   ir::CmpOp op;
   if (ctx->EQ()) op = ir::CmpOp::Eq;
   else if (ctx->NE()) op = ir::CmpOp::Ne;
@@ -312,8 +488,13 @@ std::any IRGenImpl::visitCondUnaryExp(SysYParser::CondUnaryExpContext* ctx) {
     if (operand->GetType()->IsInt1()) {
       operand = builder_.CreateZext(operand, module_.GetContext().NextTemp());
     }
-    ir::Value* zero = builder_.CreateConstInt(0);
-    return static_cast<ir::Value*>(builder_.CreateCmp(ir::CmpOp::Eq, operand, zero, module_.GetContext().NextTemp()));
+    if (operand->GetType()->IsFloat()) {
+      ir::Value* zero = module_.GetContext().GetConstFloat(0.0f);
+      return static_cast<ir::Value*>(builder_.CreateCmp(ir::CmpOp::Eq, operand, zero, module_.GetContext().NextTemp()));
+    } else {
+      ir::Value* zero = builder_.CreateConstInt(0);
+      return static_cast<ir::Value*>(builder_.CreateCmp(ir::CmpOp::Eq, operand, zero, module_.GetContext().NextTemp()));
+    }
   }
   throw std::runtime_error(FormatError("irgen", "非法条件一元表达式"));
 }

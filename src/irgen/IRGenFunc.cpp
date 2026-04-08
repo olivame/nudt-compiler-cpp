@@ -97,7 +97,9 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
   }
 
   func_ = module_.CreateFunction(ctx->ID()->getText(), ret_type);
-  builder_.SetInsertPoint(func_->GetEntry());
+  ir::BasicBlock* alloca_bb = func_->CreateBlock("alloca");
+  ir::BasicBlock* entry_bb = func_->CreateBlock("entry");
+  builder_.SetInsertPoint(entry_bb);
   
   // 进入函数作用域，压入一个新的 map
   storage_map_stack_.push_back({});
@@ -108,23 +110,29 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
       std::shared_ptr<ir::Type> param_type;
       bool is_array = !paramCtx->LBRACK().empty();
       
-      if (paramCtx->bType()->INT()) {
-        param_type = is_array ? ir::Type::GetPtrInt32Type() : ir::Type::GetInt32Type();
-      } else if (paramCtx->bType()->FLOAT()) {
-        param_type = is_array ? ir::Type::GetPtrFloatType() : ir::Type::GetFloatType();
+      auto base_sema_ty = paramCtx->bType()->INT() ? SemanticType::Int : SemanticType::Float;
+      auto base_ir_ty = (base_sema_ty == SemanticType::Int) ? ir::Type::GetInt32Type() : ir::Type::GetFloatType();
+
+      if (is_array) {
+        std::shared_ptr<ir::Type> elem_ty = base_ir_ty;
+        auto exps = paramCtx->exp();
+        for (auto it = exps.rbegin(); it != exps.rend(); ++it) {
+          int dim = EvaluateConstInt(*it);
+          elem_ty = ir::Type::GetArrayType(elem_ty, dim);
+        }
+        param_type = ir::Type::GetPointerType(elem_ty);
       } else {
-        throw std::runtime_error(FormatError("irgen", "未知的参数类型"));
+        param_type = base_ir_ty;
       }
 
       std::string arg_name = paramCtx->ID()->getText();
       auto* arg = func_->AddArgument(param_type, "%arg" + std::to_string(func_->GetArgs().size()));
       
-      ir::Instruction* alloca_inst;
-      if (param_type->IsInt32() || param_type->IsPtrInt32()) {
-        alloca_inst = builder_.CreateAllocaI32(arg_name + ".addr");
-      } else {
-        alloca_inst = builder_.CreateAllocaFloat(arg_name + ".addr");
-      }
+      // Ensure param alloca is in alloca_bb
+      auto* current_bb = builder_.GetInsertBlock();
+      builder_.SetInsertPoint(alloca_bb);
+      ir::Instruction* alloca_inst = builder_.CreateAlloca(param_type, module_.GetContext().NextTemp());
+      builder_.SetInsertPoint(current_bb);
       
       builder_.CreateStore(arg, alloca_inst);
       storage_map_stack_.back()[arg_name] = alloca_inst;
@@ -133,6 +141,25 @@ std::any IRGenImpl::visitFuncDef(SysYParser::FuncDefContext* ctx) {
 
   ctx->block()->accept(this);
   
+  // Implicit return for void functions or main
+  if (!builder_.GetInsertBlock()->HasTerminator()) {
+    if (func_->GetType()->IsVoid()) {
+      builder_.CreateRet(nullptr);
+    } else if (func_->GetName() == "main") {
+      builder_.CreateRet(builder_.CreateConstInt(0));
+    } else {
+      if (func_->GetType()->IsFloat()) {
+        builder_.CreateRet(module_.GetContext().GetConstFloat(0.0f));
+      } else {
+        builder_.CreateRet(builder_.CreateConstInt(0));
+      }
+    }
+  }
+  
+  // Branch from alloca_bb to entry_bb
+  builder_.SetInsertPoint(alloca_bb);
+  builder_.CreateBr(entry_bb);
+
   VerifyFunctionStructure(*func_);
   func_ = nullptr;
   

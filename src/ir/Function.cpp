@@ -6,9 +6,7 @@
 namespace ir {
 
 Function::Function(std::string name, std::shared_ptr<Type> ret_type)
-    : Value(std::move(ret_type), std::move(name)) {
-  entry_ = CreateBlock("entry");
-}
+    : Value(std::move(ret_type), std::move(name)) {}
 
 BasicBlock* Function::CreateBlock(const std::string& name) {
   auto block = std::make_unique<BasicBlock>(name);

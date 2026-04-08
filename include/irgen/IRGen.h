@@ -55,6 +55,28 @@ class IRGenImpl final : public SysYBaseVisitor {
 
   BlockFlow VisitBlockItemResult(SysYParser::BlockItemContext& item);
   ir::Value* EvalExpr(SysYParser::ExpContext& expr);
+  ir::ConstantValue* EvaluateConst(antlr4::tree::ParseTree* tree);
+  int EvaluateConstInt(SysYParser::ConstExpContext* ctx);
+  int EvaluateConstInt(SysYParser::ExpContext* ctx);
+
+  std::shared_ptr<ir::Type> GetGEPResultType(ir::Value* ptr, const std::vector<ir::Value*>& indices);
+
+  // Flatten array initializers
+  void FlattenInitVal(SysYParser::InitValContext* ctx, 
+                      const std::vector<int>& dims, 
+                      const std::vector<int>& sub_sizes,
+                      int dim_idx,
+                      size_t& current_pos,
+                      std::vector<ir::Value*>& results,
+                      bool is_float);
+  
+  void FlattenConstInitVal(SysYParser::ConstInitValContext* ctx, 
+                           const std::vector<int>& dims, 
+                           const std::vector<int>& sub_sizes,
+                           int dim_idx,
+                           size_t& current_pos,
+                           std::vector<ir::ConstantValue*>& results,
+                           bool is_float);
 
   ir::Module& module_;
   const SemanticContext& sema_;

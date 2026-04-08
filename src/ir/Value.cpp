@@ -44,6 +44,10 @@ bool Value::IsFunction() const {
   return dynamic_cast<const Function*>(this) != nullptr;
 }
 
+bool Value::IsArgument() const {
+  return dynamic_cast<const Argument*>(this) != nullptr;
+}
+
 void Value::AddUse(User* user, size_t operand_index) {
   if (!user) return;
   uses_.push_back(Use(this, user, operand_index));
@@ -95,6 +99,12 @@ ConstantInt::ConstantInt(std::shared_ptr<Type> ty, int v)
 
 ConstantFloat::ConstantFloat(std::shared_ptr<Type> ty, float v)
     : ConstantValue(std::move(ty), ""), value_(v) {}
+
+ConstantArray::ConstantArray(std::shared_ptr<Type> ty, std::vector<ConstantValue*> elements)
+    : ConstantValue(std::move(ty), ""), elements_(std::move(elements)) {}
+
+ConstantZero::ConstantZero(std::shared_ptr<Type> ty)
+    : ConstantValue(std::move(ty), "") {}
 
 GlobalVariable::GlobalVariable(std::string name, std::shared_ptr<Type> type, ConstantValue* init)
     : GlobalValue(std::move(type), std::move(name)), init_(init) {}

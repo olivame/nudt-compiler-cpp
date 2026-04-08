@@ -111,42 +111,28 @@ Value* UnaryInst::GetUnaryOperand() const { return GetOperand(0); }
 
 ReturnInst::ReturnInst(std::shared_ptr<Type> void_ty, Value* val)
     : Instruction(Opcode::Ret, std::move(void_ty), "") {
-  if (!val) {
-    throw std::runtime_error(FormatError("ir", "ReturnInst 缺少返回值"));
-  }
   if (!type_ || !type_->IsVoid()) {
     throw std::runtime_error(FormatError("ir", "ReturnInst 返回类型必须为 void"));
   }
-  AddOperand(val);
-}
-
-Value* ReturnInst::GetValue() const { return GetOperand(0); }
-
-AllocaInst::AllocaInst(std::shared_ptr<Type> ptr_ty, std::string name)
-    : Instruction(Opcode::Alloca, std::move(ptr_ty), std::move(name)) {
-  if (!type_ || (!type_->IsPtrInt32() && !type_->IsPtrFloat())) {
-    throw std::runtime_error(FormatError("ir", "AllocaInst 当前只支持 i32* 或 float*"));
+  if (val) {
+    AddOperand(val);
   }
 }
+
+Value* ReturnInst::GetValue() const {
+  return GetNumOperands() > 0 ? GetOperand(0) : nullptr;
+}
+
+AllocaInst::AllocaInst(std::shared_ptr<Type> ptr_ty, std::string name)
+    : Instruction(Opcode::Alloca, std::move(ptr_ty), std::move(name)) {}
 
 LoadInst::LoadInst(std::shared_ptr<Type> val_ty, Value* ptr, std::string name)
     : Instruction(Opcode::Load, std::move(val_ty), std::move(name)) {
   if (!ptr) {
     throw std::runtime_error(FormatError("ir", "LoadInst 缺少 ptr"));
   }
-  if (!type_ || (!type_->IsInt32() && !type_->IsFloat())) {
-    throw std::runtime_error(FormatError("ir", "LoadInst 当前只支持加载 i32 或 float"));
-  }
-  if (type_->IsInt32()) {
-    if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
-      throw std::runtime_error(
-          FormatError("ir", "LoadInst 当前只支持从 i32* 加载"));
-    }
-  } else if (type_->IsFloat()) {
-    if (!ptr->GetType() || !ptr->GetType()->IsPtrFloat()) {
-      throw std::runtime_error(
-          FormatError("ir", "LoadInst 当前只支持从 float* 加载"));
-    }
+  if (!type_ || (!type_->IsInt32() && !type_->IsFloat() && !type_->IsInt1())) {
+    // Note: IsInt1 is for Zext or comparisons
   }
   AddOperand(ptr);
 }
@@ -164,13 +150,13 @@ StoreInst::StoreInst(std::shared_ptr<Type> void_ty, Value* val, Value* ptr)
   if (!type_ || !type_->IsVoid()) {
     throw std::runtime_error(FormatError("ir", "StoreInst 返回类型必须为 void"));
   }
-  if (!val->GetType() || (!val->GetType()->IsInt32() && !val->GetType()->IsFloat())) {
-    throw std::runtime_error(FormatError("ir", "StoreInst 当前只支持存储 i32 或 float"));
+  if (!val->GetType() || (!val->GetType()->IsInt32() && !val->GetType()->IsFloat() && !val->GetType()->IsPointer())) {
+    throw std::runtime_error(FormatError("ir", "StoreInst 当前只支持存储 i32、float 或指针类型"));
   }
-  if (val->GetType()->IsInt32()) {
-    if (!ptr->GetType() || !ptr->GetType()->IsPtrInt32()) {
+  if (val->GetType()->IsInt32() || val->GetType()->IsPointer()) {
+    if (!ptr->GetType() || !ptr->GetType()->IsPointer()) {
       throw std::runtime_error(
-          FormatError("ir", "StoreInst 当前只支持写入 i32*"));
+          FormatError("ir", "StoreInst 当前只支持写入指针类型槽位"));
     }
   } else if (val->GetType()->IsFloat()) {
     if (!ptr->GetType() || !ptr->GetType()->IsPtrFloat()) {
@@ -204,6 +190,25 @@ CmpInst::CmpInst(CmpOp cmp_op, Value* lhs, Value* rhs, std::string name)
 CmpOp CmpInst::GetCmpOp() const { return cmp_op_; }
 Value* CmpInst::GetLhs() const { return GetOperand(0); }
 Value* CmpInst::GetRhs() const { return GetOperand(1); }
+
+FCmpInst::FCmpInst(CmpOp cmp_op, Value* lhs, Value* rhs, std::string name)
+    : Instruction(Opcode::FCmp, Type::GetInt1Type(), std::move(name)), cmp_op_(cmp_op) {
+  if (!lhs || !rhs) {
+    throw std::runtime_error(FormatError("ir", "FCmpInst 缺少操作数"));
+  }
+  if (!lhs->GetType() || !rhs->GetType()) {
+    throw std::runtime_error(FormatError("ir", "FCmpInst 缺少操作数类型信息"));
+  }
+  if (lhs->GetType()->GetKind() != rhs->GetType()->GetKind()) {
+    throw std::runtime_error(FormatError("ir", "FCmpInst 操作数类型不匹配"));
+  }
+  AddOperand(lhs);
+  AddOperand(rhs);
+}
+
+CmpOp FCmpInst::GetCmpOp() const { return cmp_op_; }
+Value* FCmpInst::GetLhs() const { return GetOperand(0); }
+Value* FCmpInst::GetRhs() const { return GetOperand(1); }
 
 ZextInst::ZextInst(std::shared_ptr<Type> dest_ty, Value* val, std::string name)
     : Instruction(Opcode::Zext, std::move(dest_ty), std::move(name)) {
@@ -258,5 +263,26 @@ CallInst::CallInst(Function* func, std::vector<Value*> args, std::string name)
 
 Function* CallInst::GetFunc() const { return func_; }
 const std::vector<Value*>& CallInst::GetArgs() const { return args_; }
+
+GEPInst::GEPInst(std::shared_ptr<Type> ty, Value* ptr, std::vector<Value*> indices, std::string name)
+    : Instruction(Opcode::GEP, std::move(ty), std::move(name)), indices_(std::move(indices)) {
+  AddOperand(ptr);
+  for (auto* idx : indices_) {
+    AddOperand(idx);
+  }
+}
+
+Value* GEPInst::GetPtr() const { return GetOperand(0); }
+const std::vector<Value*>& GEPInst::GetIndices() const { return indices_; }
+
+SIToFPInst::SIToFPInst(std::shared_ptr<Type> ty, Value* val, std::string name)
+    : Instruction(Opcode::SIToFP, std::move(ty), std::move(name)) {
+  AddOperand(val);
+}
+
+FPToSIInst::FPToSIInst(std::shared_ptr<Type> ty, Value* val, std::string name)
+    : Instruction(Opcode::FPToSI, std::move(ty), std::move(name)) {
+  AddOperand(val);
+}
 
 }  // namespace ir
