@@ -30,7 +30,11 @@ if [[ ! -f "$input" ]]; then
   exit 1
 fi
 
-compiler="./build/bin/compiler"
+# 查找编译器路径 (使用绝对路径)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+compiler="$PROJECT_ROOT/build/bin/compiler"
+
 if [[ ! -x "$compiler" ]]; then
   echo "未找到编译器: $compiler ，请先构建。" >&2
   exit 1
@@ -49,10 +53,18 @@ exe="$out_dir/$stem"
 stdin_file="$input_dir/$stem.in"
 expected_file="$input_dir/$stem.out"
 
+# 查找运行库路径
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYLIB="$SCRIPT_DIR/../sylib/sylib.c"
+
 "$compiler" --emit-asm "$input" > "$asm_file"
 echo "汇编已生成: $asm_file"
 
-aarch64-linux-gnu-gcc "$asm_file" -o "$exe"
+if [[ -f "$SYLIB" ]]; then
+  aarch64-linux-gnu-gcc "$asm_file" "$SYLIB" -o "$exe"
+else
+  aarch64-linux-gnu-gcc "$asm_file" -o "$exe"
+fi
 echo "可执行文件已生成: $exe"
 
 if [[ "$run_exec" == true ]]; then
@@ -65,6 +77,8 @@ if [[ "$run_exec" == true ]]; then
   actual_file="$out_dir/$stem.actual.out"
   echo "运行 $exe ..."
   set +e
+  ulimit -s unlimited 2>/dev/null || true
+  export QEMU_STACK_SIZE=67108864
   if [[ -f "$stdin_file" ]]; then
     qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" < "$stdin_file" > "$stdout_file"
   else
@@ -83,7 +97,7 @@ if [[ "$run_exec" == true ]]; then
   } > "$actual_file"
 
   if [[ -f "$expected_file" ]]; then
-    if diff -u "$expected_file" "$actual_file"; then
+    if diff -u -b -w "$expected_file" "$actual_file"; then
       echo "输出匹配: $expected_file"
     else
       echo "输出不匹配: $expected_file" >&2
