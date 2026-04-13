@@ -19,7 +19,17 @@ class MIRContext {
 
 MIRContext& DefaultContext();
 
-enum class PhysReg { W0, W8, W9, X29, X30, SP };
+// AArch64 physical registers
+enum class PhysReg { 
+  W0, W1, W2, W3, W4, W5, W6, W7,
+  W8, W9, W10, W11, W12, W13, W14, W15,
+  X0, X1, X2, X3, X4, X5, X6, X7,
+  X8, X9, X10, X11, X12, X13, X14, X15,
+  X16, X17,
+  S0, S1, S2, S3, S4, S5, S6, S7,
+  S8, S9, S10, S11, S12, S13, S14, S15,
+  X29, X30, SP, WZR, XZR 
+};
 
 const char* PhysRegName(PhysReg reg);
 
@@ -27,31 +37,67 @@ enum class Opcode {
   Prologue,
   Epilogue,
   MovImm,
+  MovRR,
   LoadStack,
   StoreStack,
+  AddrStack,
+  LoadGlobal,
+  StoreGlobal,
   AddRR,
+  AddRRI,
+  AddRRR_LSL,
+  SubRR,
+  MulRR,
+  SDivRR,
+  MSubRRR,
+  Sxtw,
+  NegR,
+  CmpRR,
+  CSet,
+  FAdd,
+  FSub,
+  FMUL,
+  FDiv,
+  FNeg,
+  FCmp,
+  FCvtSI2FP,
+  FCvtFP2SI,
+  LoadR,
+  StoreR,
+  Call,
+  B,
+  BCond,
   Ret,
 };
 
+enum class CondCode { EQ, NE, LT, LE, GT, GE };
+
 class Operand {
  public:
-  enum class Kind { Reg, Imm, FrameIndex };
+  enum class Kind { Reg, Imm, FrameIndex, Label, Global, Cond };
 
   static Operand Reg(PhysReg reg);
   static Operand Imm(int value);
   static Operand FrameIndex(int index);
+  static Operand Label(const std::string& name);
+  static Operand Global(const std::string& name);
+  static Operand Cond(CondCode cc);
 
   Kind GetKind() const { return kind_; }
   PhysReg GetReg() const { return reg_; }
   int GetImm() const { return imm_; }
   int GetFrameIndex() const { return imm_; }
+  const std::string& GetLabel() const { return label_; }
+  const std::string& GetGlobal() const { return label_; }
+  CondCode GetCond() const { return static_cast<CondCode>(imm_); }
 
  private:
-  Operand(Kind kind, PhysReg reg, int imm);
+  Operand(Kind kind, PhysReg reg, int imm, std::string label = "");
 
   Kind kind_;
   PhysReg reg_;
   int imm_;
+  std::string label_;
 };
 
 class MachineInstr {
@@ -93,8 +139,10 @@ class MachineFunction {
   explicit MachineFunction(std::string name);
 
   const std::string& GetName() const { return name_; }
-  MachineBasicBlock& GetEntry() { return entry_; }
-  const MachineBasicBlock& GetEntry() const { return entry_; }
+  
+  MachineBasicBlock& CreateBlock(const std::string& name);
+  std::vector<std::unique_ptr<MachineBasicBlock>>& GetBlocks() { return blocks_; }
+  const std::vector<std::unique_ptr<MachineBasicBlock>>& GetBlocks() const { return blocks_; }
 
   int CreateFrameIndex(int size = 4);
   FrameSlot& GetFrameSlot(int index);
@@ -106,14 +154,35 @@ class MachineFunction {
 
  private:
   std::string name_;
-  MachineBasicBlock entry_;
+  std::vector<std::unique_ptr<MachineBasicBlock>> blocks_;
   std::vector<FrameSlot> frame_slots_;
   int frame_size_ = 0;
 };
 
-std::unique_ptr<MachineFunction> LowerToMIR(const ir::Module& module);
+struct GlobalVariable {
+  std::string name;
+  int init_value = 0;
+  size_t size = 4;
+  bool is_const = false;
+};
+
+class MachineModule {
+ public:
+  MachineModule() = default;
+  std::vector<std::unique_ptr<MachineFunction>>& GetFunctions() { return functions_; }
+  const std::vector<std::unique_ptr<MachineFunction>>& GetFunctions() const { return functions_; }
+  
+  std::vector<GlobalVariable>& GetGlobals() { return globals_; }
+  const std::vector<GlobalVariable>& GetGlobals() const { return globals_; }
+
+ private:
+  std::vector<std::unique_ptr<MachineFunction>> functions_;
+  std::vector<GlobalVariable> globals_;
+};
+
+std::unique_ptr<MachineModule> LowerToMIR(const ir::Module& module);
 void RunRegAlloc(MachineFunction& function);
 void RunFrameLowering(MachineFunction& function);
-void PrintAsm(const MachineFunction& function, std::ostream& os);
+void PrintAsm(const MachineModule& module, std::ostream& os);
 
 }  // namespace mir
