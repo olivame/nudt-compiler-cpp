@@ -1,0 +1,19 @@
+int main() {
+    int a = 5;
+    int b = 10;
+    if (a > b) {
+        putint(1);
+    } else {
+        if (a == 5) {
+            if (b != 10) {
+                putint(2);
+            } else {
+                putint(3);
+            }
+        } else {
+            putint(4);
+        }
+    }
+    putch(10);
+    return 0;
+}
