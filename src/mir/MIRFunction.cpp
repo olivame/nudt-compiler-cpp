@@ -8,7 +8,12 @@
 namespace mir {
 
 MachineFunction::MachineFunction(std::string name)
-    : name_(std::move(name)), entry_("entry") {}
+    : name_(std::move(name)) {}
+
+MachineBasicBlock& MachineFunction::CreateBlock(const std::string& name) {
+  blocks_.push_back(std::make_unique<MachineBasicBlock>(name));
+  return *blocks_.back();
+}
 
 int MachineFunction::CreateFrameIndex(int size) {
   int index = static_cast<int>(frame_slots_.size());
