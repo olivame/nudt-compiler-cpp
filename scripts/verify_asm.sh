@@ -75,17 +75,30 @@ if [[ "$run_exec" == true ]]; then
 
   stdout_file="$out_dir/$stem.stdout"
   actual_file="$out_dir/$stem.actual.out"
+  run_timeout="${SY_QEMU_TIMEOUT:-90}"
   echo "运行 $exe ..."
   set +e
   ulimit -s unlimited 2>/dev/null || true
   export QEMU_STACK_SIZE=67108864
-  if [[ -f "$stdin_file" ]]; then
-    qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" < "$stdin_file" > "$stdout_file"
+  if command -v timeout >/dev/null 2>&1; then
+    if [[ -f "$stdin_file" ]]; then
+      timeout "${run_timeout}s" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" < "$stdin_file" > "$stdout_file"
+    else
+      timeout "${run_timeout}s" qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" > "$stdout_file"
+    fi
   else
-    qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" > "$stdout_file"
+    if [[ -f "$stdin_file" ]]; then
+      qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" < "$stdin_file" > "$stdout_file"
+    else
+      qemu-aarch64 -L /usr/aarch64-linux-gnu "$exe" > "$stdout_file"
+    fi
   fi
   status=$?
   set -e
+  if [[ $status -eq 124 ]]; then
+    echo "运行超时: ${run_timeout}s" >&2
+    exit 124
+  fi
   cat "$stdout_file"
   echo "退出码: $status"
   {

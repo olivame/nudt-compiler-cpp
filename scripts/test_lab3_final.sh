@@ -10,6 +10,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 COMPILER="$PROJECT_ROOT/build/bin/compiler"
 VERIFY_ASM="$SCRIPT_DIR/verify_asm.sh"
 RESULT_DIR="$PROJECT_ROOT/test/test_result/lab3_final"
+export SY_QEMU_TIMEOUT="${SY_QEMU_TIMEOUT:-180}"
 
 # 颜色输出
 RED='\033[0;31m'
