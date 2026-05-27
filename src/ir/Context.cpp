@@ -15,6 +15,15 @@ ConstantInt* Context::GetConstInt(int v) {
   return inserted->second.get();
 }
 
+ConstantInt* Context::GetConstInt1(bool v) {
+  int key = v ? 1 : 0;
+  auto it = const_int1s_.find(key);
+  if (it != const_int1s_.end()) return it->second.get();
+  auto inserted =
+      const_int1s_.emplace(key, std::make_unique<ConstantInt>(Type::GetInt1Type(), key)).first;
+  return inserted->second.get();
+}
+
 ConstantFloat* Context::GetConstFloat(float v) {
   auto it = const_floats_.find(v);
   if (it != const_floats_.end()) return it->second.get();

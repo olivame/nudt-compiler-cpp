@@ -13,6 +13,11 @@ void RunDefaultIRPasses(Module& module, bool enable_mem2reg) {
   if (enable_mem2reg) {
     RunMem2Reg(module);
     RunConstFold(module);
+    RunCFGSimplify(module);
+    RunConstProp(module);
+    RunCSE(module);
+    RunDCE(module);
+    RunConstFold(module);
   }
 }
 

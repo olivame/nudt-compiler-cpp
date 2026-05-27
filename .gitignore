@@ -72,5 +72,6 @@ test/test_result/
 sema_check
 
 .codex
+.agents
 memory.md
 lab*_info.md

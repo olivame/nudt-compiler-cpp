@@ -51,7 +51,7 @@ ConstantInt* FoldCmp(Context& ctx, CmpOp op, int lhs, int rhs) {
     case CmpOp::Le: result = lhs <= rhs; break;
     case CmpOp::Ge: result = lhs >= rhs; break;
   }
-  return ctx.GetConstInt(result ? 1 : 0);
+  return ctx.GetConstInt1(result);
 }
 
 ConstantInt* FoldFCmp(Context& ctx, CmpOp op, float lhs, float rhs) {
@@ -64,7 +64,7 @@ ConstantInt* FoldFCmp(Context& ctx, CmpOp op, float lhs, float rhs) {
     case CmpOp::Le: result = lhs <= rhs; break;
     case CmpOp::Ge: result = lhs >= rhs; break;
   }
-  return ctx.GetConstInt(result ? 1 : 0);
+  return ctx.GetConstInt1(result);
 }
 
 Value* TryFoldInstruction(Instruction* inst, Context& ctx) {
@@ -114,6 +114,9 @@ Value* TryFoldInstruction(Instruction* inst, Context& ctx) {
 
   if (auto* zext = dynamic_cast<ZextInst*>(inst)) {
     if (auto* value = dynamic_cast<ConstantInt*>(zext->GetValue())) {
+      if (!value->GetType()->IsInt1()) {
+        return nullptr;
+      }
       return ctx.GetConstInt(value->GetValue() != 0 ? 1 : 0);
     }
     return nullptr;

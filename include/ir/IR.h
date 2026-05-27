@@ -196,6 +196,7 @@ class Context {
   Context() = default;
   ~Context();
   ConstantInt* GetConstInt(int v);
+  ConstantInt* GetConstInt1(bool v);
   ConstantFloat* GetConstFloat(float v);
   ConstantArray* GetConstArray(std::shared_ptr<Type> ty, std::vector<ConstantValue*> elements);
   ConstantZero* GetConstZero(std::shared_ptr<Type> ty);
@@ -204,6 +205,7 @@ class Context {
 
  private:
   std::unordered_map<int, std::unique_ptr<ConstantInt>> const_ints_;
+  std::unordered_map<int, std::unique_ptr<ConstantInt>> const_int1s_;
   std::unordered_map<float, std::unique_ptr<ConstantFloat>> const_floats_;
   std::vector<std::unique_ptr<ConstantArray>> const_arrays_;
   std::vector<std::unique_ptr<ConstantZero>> const_zeros_;
@@ -225,6 +227,7 @@ class User : public Value {
 
  protected:
   void AddOperand(Value* value);
+  void ResetOperands(std::vector<Value*> operands);
 
  private:
   std::vector<Value*> operands_;
@@ -345,7 +348,7 @@ class CallInst : public Instruction {
   
  private:
   Function* func_;
-  std::vector<Value*> args_;
+  mutable std::vector<Value*> args_;
 };
 
 class GEPInst : public Instruction {
@@ -354,7 +357,7 @@ class GEPInst : public Instruction {
   Value* GetPtr() const;
   const std::vector<Value*>& GetIndices() const;
  private:
-  std::vector<Value*> indices_;
+  mutable std::vector<Value*> indices_;
 };
 
 class SIToFPInst : public Instruction {
@@ -371,6 +374,7 @@ class PhiInst : public Instruction {
  public:
   PhiInst(std::shared_ptr<Type> ty, std::string name = "");
   void AddIncoming(Value* value, BasicBlock* block);
+  void RemoveIncomingBlock(BasicBlock* block);
   size_t GetNumIncoming() const;
   Value* GetIncomingValue(size_t index) const;
   BasicBlock* GetIncomingBlock(size_t index) const;
@@ -513,6 +517,10 @@ class DominatorTree {
 
 void RunMem2Reg(Module& module);
 void RunConstFold(Module& module);
+void RunConstProp(Module& module);
+void RunCSE(Module& module);
+void RunDCE(Module& module);
+void RunCFGSimplify(Module& module);
 void RunDefaultIRPasses(Module& module, bool enable_mem2reg = false);
 
 }  // namespace ir
