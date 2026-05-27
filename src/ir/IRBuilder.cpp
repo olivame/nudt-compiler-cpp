@@ -197,4 +197,11 @@ FPToSIInst* IRBuilder::CreateFPToSI(Value* val, const std::string& name) {
   return insert_block_->Append<FPToSIInst>(Type::GetInt32Type(), val, name);
 }
 
+PhiInst* IRBuilder::CreatePhi(std::shared_ptr<Type> ty, const std::string& name) {
+  if (!insert_block_) {
+    throw std::runtime_error(FormatError("ir", "IRBuilder 未设置插入点"));
+  }
+  return insert_block_->InsertFront<PhiInst>(std::move(ty), name);
+}
+
 }  // namespace ir

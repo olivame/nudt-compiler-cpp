@@ -32,6 +32,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -211,7 +212,7 @@ class Context {
 
 // --- Instructions ---
 
-enum class Opcode { Add, Sub, Mul, Div, Mod, Neg, Alloca, Load, Store, Ret, Cmp, FCmp, Zext, Br, CondBr, Call, GEP, SIToFP, FPToSI };
+enum class Opcode { Add, Sub, Mul, Div, Mod, Neg, Alloca, Load, Store, Ret, Cmp, FCmp, Zext, Br, CondBr, Call, GEP, SIToFP, FPToSI, Phi };
 
 enum class CmpOp { Eq, Ne, Lt, Gt, Le, Ge };
 
@@ -366,6 +367,15 @@ class FPToSIInst : public Instruction {
   FPToSIInst(std::shared_ptr<Type> ty, Value* val, std::string name = "");
 };
 
+class PhiInst : public Instruction {
+ public:
+  PhiInst(std::shared_ptr<Type> ty, std::string name = "");
+  void AddIncoming(Value* value, BasicBlock* block);
+  size_t GetNumIncoming() const;
+  Value* GetIncomingValue(size_t index) const;
+  BasicBlock* GetIncomingBlock(size_t index) const;
+};
+
 // --- Structure ---
 
 class BasicBlock : public Value {
@@ -389,6 +399,18 @@ class BasicBlock : public Value {
     instructions_.push_back(std::move(inst));
     return ptr;
   }
+  template <typename T, typename... Args>
+  T* InsertFront(Args&&... args) {
+    auto inst = std::make_unique<T>(std::forward<Args>(args)...);
+    auto* ptr = inst.get();
+    ptr->SetParent(this);
+    instructions_.insert(instructions_.begin(), std::move(inst));
+    return ptr;
+  }
+  Instruction* GetTerminator() const;
+  void EraseInstruction(Instruction* inst);
+  void ClearCFGEdges();
+  void AddSuccessor(BasicBlock* succ);
 
  private:
   Function* parent_ = nullptr;
@@ -404,6 +426,7 @@ class Function : public Value {
   BasicBlock* GetEntry();
   const BasicBlock* GetEntry() const;
   const std::vector<std::unique_ptr<BasicBlock>>& GetBlocks() const;
+  void RebuildCFG();
 
   Argument* AddArgument(std::shared_ptr<Type> ty, std::string name);
   const std::vector<std::unique_ptr<Argument>>& GetArgs() const;
@@ -459,6 +482,7 @@ class IRBuilder {
   GEPInst* CreateGEP(std::shared_ptr<Type> ty, Value* ptr, std::vector<Value*> indices, const std::string& name);
   SIToFPInst* CreateSIToFP(Value* val, const std::string& name);
   FPToSIInst* CreateFPToSI(Value* val, const std::string& name);
+  PhiInst* CreatePhi(std::shared_ptr<Type> ty, const std::string& name);
 
  private:
   Context& ctx_;
@@ -469,5 +493,26 @@ class IRPrinter {
  public:
   void Print(const Module& module, std::ostream& os);
 };
+
+class DominatorTree {
+ public:
+  explicit DominatorTree(Function& func);
+  void Rebuild();
+  bool Dominates(const BasicBlock* lhs, const BasicBlock* rhs) const;
+  BasicBlock* GetIDom(const BasicBlock* bb) const;
+  const std::vector<BasicBlock*>& GetChildren(const BasicBlock* bb) const;
+  const std::vector<BasicBlock*>& GetDominanceFrontier(const BasicBlock* bb) const;
+
+ private:
+  Function& func_;
+  std::unordered_map<const BasicBlock*, std::unordered_set<const BasicBlock*>> doms_;
+  std::unordered_map<const BasicBlock*, BasicBlock*> idom_;
+  std::unordered_map<const BasicBlock*, std::vector<BasicBlock*>> children_;
+  std::unordered_map<const BasicBlock*, std::vector<BasicBlock*>> frontier_;
+};
+
+void RunMem2Reg(Module& module);
+void RunConstFold(Module& module);
+void RunDefaultIRPasses(Module& module, bool enable_mem2reg = false);
 
 }  // namespace ir

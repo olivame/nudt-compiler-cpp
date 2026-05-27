@@ -285,4 +285,38 @@ FPToSIInst::FPToSIInst(std::shared_ptr<Type> ty, Value* val, std::string name)
   AddOperand(val);
 }
 
+PhiInst::PhiInst(std::shared_ptr<Type> ty, std::string name)
+    : Instruction(Opcode::Phi, std::move(ty), std::move(name)) {
+  if (!type_ || (!type_->IsInt32() && !type_->IsFloat() && !type_->IsPointer())) {
+    throw std::runtime_error(FormatError("ir", "PhiInst 当前仅支持 i32、float 或 pointer"));
+  }
+}
+
+void PhiInst::AddIncoming(Value* value, BasicBlock* block) {
+  if (!value || !block) {
+    throw std::runtime_error(FormatError("ir", "PhiInst incoming 缺少 value 或 block"));
+  }
+  if (!value->GetType() || value->GetType()->GetKind() != GetType()->GetKind()) {
+    throw std::runtime_error(FormatError("ir", "PhiInst incoming value 类型不匹配"));
+  }
+  AddOperand(value);
+  AddOperand(block);
+}
+
+size_t PhiInst::GetNumIncoming() const { return GetNumOperands() / 2; }
+
+Value* PhiInst::GetIncomingValue(size_t index) const {
+  if (index >= GetNumIncoming()) {
+    throw std::out_of_range("PhiInst incoming index out of range");
+  }
+  return GetOperand(index * 2);
+}
+
+BasicBlock* PhiInst::GetIncomingBlock(size_t index) const {
+  if (index >= GetNumIncoming()) {
+    throw std::out_of_range("PhiInst incoming index out of range");
+  }
+  return static_cast<BasicBlock*>(GetOperand(index * 2 + 1));
+}
+
 }  // namespace ir
