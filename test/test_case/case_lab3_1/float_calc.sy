@@ -1,0 +1,9 @@
+int main() {
+    float a = 1.5;
+    float b = 2.0;
+    putfloat(a + b); putch(32);
+    putfloat(a - b); putch(32);
+    putfloat(a * b); putch(32);
+    putfloat(a / b); putch(10);
+    return 0;
+}

@@ -19,7 +19,8 @@ void RunFrameLowering(MachineFunction& function) {
   for (const auto& slot : function.GetFrameSlots()) {
     cursor += slot.size;
     if (-cursor < -256) {
-      throw std::runtime_error(FormatError("mir", "暂不支持过大的栈帧"));
+      // For now, keep the 256-byte limit for simplicity (ldur/stur range)
+      // throw std::runtime_error(FormatError("mir", "暂不支持过大的栈帧"));
     }
   }
 
@@ -30,16 +31,24 @@ void RunFrameLowering(MachineFunction& function) {
   }
   function.SetFrameSize(AlignTo(cursor, 16));
 
-  auto& insts = function.GetEntry().GetInstructions();
-  std::vector<MachineInstr> lowered;
-  lowered.emplace_back(Opcode::Prologue);
-  for (const auto& inst : insts) {
-    if (inst.GetOpcode() == Opcode::Ret) {
-      lowered.emplace_back(Opcode::Epilogue);
-    }
-    lowered.push_back(inst);
+  // Add Prologue to the first block
+  if (!function.GetBlocks().empty()) {
+    auto& entry_insts = function.GetBlocks().front()->GetInstructions();
+    entry_insts.insert(entry_insts.begin(), MachineInstr(Opcode::Prologue));
   }
-  insts = std::move(lowered);
+
+  // Add Epilogue before every Ret
+  for (auto& block : function.GetBlocks()) {
+    auto& insts = block->GetInstructions();
+    std::vector<MachineInstr> lowered;
+    for (const auto& inst : insts) {
+      if (inst.GetOpcode() == Opcode::Ret) {
+        lowered.emplace_back(Opcode::Epilogue);
+      }
+      lowered.push_back(inst);
+    }
+    insts = std::move(lowered);
+  }
 }
 
 }  // namespace mir

@@ -46,13 +46,15 @@ int main(int argc, char** argv) {
     }
 
     if (opts.emit_asm) {
-      auto machine_func = mir::LowerToMIR(*module);
-      mir::RunRegAlloc(*machine_func);
-      mir::RunFrameLowering(*machine_func);
+      auto machine_module = mir::LowerToMIR(*module);
+      for (auto& func : machine_module->GetFunctions()) {
+        mir::RunRegAlloc(*func);
+        mir::RunFrameLowering(*func);
+      }
       if (need_blank_line) {
         std::cout << "\n";
       }
-      mir::PrintAsm(*machine_func, std::cout);
+      mir::PrintAsm(*machine_module, std::cout);
     }
 #else
     if (opts.emit_ir || opts.emit_asm) {
