@@ -37,8 +37,8 @@
   - 修复了混合参数（`int/ptr` 与 `float`）场景下寄存器编号错误的问题，按 AArch64 规则分别为 GPR/FPR 计数分配。
   - 调用点新增栈参数区的 16 字节对齐分配与回收。
 - **测试链路健壮性（本次更新）**：
-  - `verify_asm.sh` 新增 QEMU 执行超时控制（默认 90 秒，可通过 `SY_QEMU_TIMEOUT` 覆盖）。
-  - `test_lab3_final.sh` 默认设置 `SY_QEMU_TIMEOUT=180`，避免性能样例导致整轮测试卡死。
+  - `verify_asm.sh` 新增 QEMU 执行超时控制（默认 600 秒，可通过 `SY_QEMU_TIMEOUT` 覆盖）。
+  - `test_lab3_final.sh` 默认设置 `SY_QEMU_TIMEOUT=600`，避免性能样例导致整轮测试卡死。
 
 ## 4. 遗留问题与不足
 
@@ -74,4 +74,5 @@ cmake --build build -j "$(nproc)"
 ```bash
 # 格式：./scripts/verify_asm.sh <.sy文件> <结果目录> --run
 ./scripts/verify_asm.sh test/test_case/functional/simple_add.sy test/test_result/manual --run
+./scripts/verify_asm.sh test/test_case/performance/2025-MYO-20.sy test/test_result/manual --run
 ```

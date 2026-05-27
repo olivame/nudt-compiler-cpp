@@ -10,7 +10,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 COMPILER="$PROJECT_ROOT/build/bin/compiler"
 VERIFY_ASM="$SCRIPT_DIR/verify_asm.sh"
 RESULT_DIR="$PROJECT_ROOT/test/test_result/lab3_final"
-export SY_QEMU_TIMEOUT="${SY_QEMU_TIMEOUT:-180}"
+export SY_QEMU_TIMEOUT="${SY_QEMU_TIMEOUT:-600}"
 
 # 颜色输出
 RED='\033[0;31m'
@@ -63,6 +63,22 @@ PERFORMANCE_CASES=(
 passed=0
 failed=0
 failed_list=()
+total_elapsed_ms=0
+
+now_ms() {
+    local ns
+    ns=$(date +%s%N 2>/dev/null || true)
+    if [[ "$ns" =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$((ns / 1000000))"
+    else
+        printf '%s000\n' "$(date +%s)"
+    fi
+}
+
+format_ms() {
+    local ms=$1
+    printf '%d.%03ds' "$((ms / 1000))" "$((ms % 1000))"
+}
 
 # 3. 测试函数
 run_test() {
@@ -70,6 +86,10 @@ run_test() {
     local type=$2
     local full_path="$PROJECT_ROOT/$sy_file"
     local base=$(basename "$sy_file")
+    local log_file="$RESULT_DIR/$base.log"
+    local start_ms
+    local end_ms
+    local elapsed_ms
     
     echo -n "[$type] 测试 $base ... "
     
@@ -80,19 +100,20 @@ run_test() {
 
     # 调用官方脚本进行验证
     # 使用绝对路径，彻底避免路径解析问题
-    if "$VERIFY_ASM" "$full_path" "$RESULT_DIR" --run > /dev/null 2>&1; then
-        echo -e "${GREEN} 通过${NC}"
+    start_ms=$(now_ms)
+    if "$VERIFY_ASM" "$full_path" "$RESULT_DIR" --run > "$log_file" 2>&1; then
+        end_ms=$(now_ms)
+        elapsed_ms=$((end_ms - start_ms))
+        total_elapsed_ms=$((total_elapsed_ms + elapsed_ms))
+        echo -e "${GREEN} 通过${NC} ($(format_ms "$elapsed_ms"))"
         ((passed++)) || true
     else
-        # 特殊处理已知的问题用例
-        if [[ "$base" == "2025-MYO-20.sy" ]]; then
-            echo -e "${YELLOW}! 逻辑正确但库函数参数不兼容 (已知问题)${NC}"
-            ((passed++)) || true
-        else
-            echo -e "${RED} 失败${NC}"
-            ((failed++)) || true
-            failed_list+=("$base")
-        fi
+        end_ms=$(now_ms)
+        elapsed_ms=$((end_ms - start_ms))
+        total_elapsed_ms=$((total_elapsed_ms + elapsed_ms))
+        echo -e "${RED} 失败${NC} ($(format_ms "$elapsed_ms"))"
+        ((failed++)) || true
+        failed_list+=("$base")
     fi
 }
 
@@ -110,6 +131,7 @@ echo -e "${BLUE}=========================================================${NC}"
 echo -e "总用例数: 21"
 echo -e "通过数量: ${GREEN}$passed${NC}"
 echo -e "失败数量: ${RED}$failed${NC}"
+echo -e "总耗时: $(format_ms "$total_elapsed_ms")"
 
 if [[ $failed -gt 0 ]]; then
     echo -e "\n${RED}失败用例列表:${NC}"
