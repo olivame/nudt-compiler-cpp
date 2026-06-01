@@ -24,6 +24,10 @@ const char* PhysRegName(PhysReg reg) {
     case PhysReg::W13: return "w13";
     case PhysReg::W14: return "w14";
     case PhysReg::W15: return "w15";
+    case PhysReg::W19: return "w19";
+    case PhysReg::W20: return "w20";
+    case PhysReg::W21: return "w21";
+    case PhysReg::W22: return "w22";
     case PhysReg::X0: return "x0";
     case PhysReg::X1: return "x1";
     case PhysReg::X2: return "x2";
@@ -40,6 +44,10 @@ const char* PhysRegName(PhysReg reg) {
     case PhysReg::X13: return "x13";
     case PhysReg::X14: return "x14";
     case PhysReg::X15: return "x15";
+    case PhysReg::X19: return "x19";
+    case PhysReg::X20: return "x20";
+    case PhysReg::X21: return "x21";
+    case PhysReg::X22: return "x22";
     case PhysReg::X16: return "x16";
     case PhysReg::X17: return "x17";
     case PhysReg::S0: return "s0";

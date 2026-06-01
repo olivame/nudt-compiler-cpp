@@ -9,6 +9,10 @@ Operand::Operand(Kind kind, PhysReg reg, int imm, std::string label)
 
 Operand Operand::Reg(PhysReg reg) { return Operand(Kind::Reg, reg, 0); }
 
+Operand Operand::VReg(int id) {
+  return Operand(Kind::VReg, PhysReg::WZR, id);
+}
+
 Operand Operand::Imm(int value) {
   return Operand(Kind::Imm, PhysReg::WZR, value);
 }

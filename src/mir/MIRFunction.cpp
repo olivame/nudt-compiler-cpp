@@ -15,6 +15,19 @@ MachineBasicBlock& MachineFunction::CreateBlock(const std::string& name) {
   return *blocks_.back();
 }
 
+int MachineFunction::CreateVReg(RegClass reg_class) {
+  int id = static_cast<int>(vregs_.size());
+  vregs_.push_back(VRegInfo{id, reg_class});
+  return id;
+}
+
+const VRegInfo& MachineFunction::GetVRegInfo(int id) const {
+  if (id < 0 || id >= static_cast<int>(vregs_.size())) {
+    throw std::runtime_error(FormatError("mir", "非法虚拟寄存器编号"));
+  }
+  return vregs_[id];
+}
+
 int MachineFunction::CreateFrameIndex(int size) {
   int index = static_cast<int>(frame_slots_.size());
   frame_slots_.push_back(FrameSlot{index, size, 0});

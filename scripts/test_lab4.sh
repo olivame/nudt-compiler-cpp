@@ -11,14 +11,18 @@ VERIFY_IR="$SCRIPT_DIR/verify_ir.sh"
 VERIFY_ASM="$SCRIPT_DIR/verify_asm.sh"
 RESULT_DIR="$PROJECT_ROOT/test/test_result/lab4_final"
 RUN_PERFORMANCE=1
+RUN_ASM=1
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-performance)
       RUN_PERFORMANCE=0
       ;;
+    --skip-asm)
+      RUN_ASM=0
+      ;;
     *)
-      echo "用法: $0 [--skip-performance]" >&2
+      echo "用法: $0 [--skip-performance] [--skip-asm]" >&2
       exit 1
       ;;
   esac
@@ -167,6 +171,36 @@ run_asm_smoke() {
   fi
 }
 
+run_asm_case() {
+  local sy_file=$1
+  local tag=$2
+  local full_path="$PROJECT_ROOT/$sy_file"
+  local base
+  base=$(basename "$sy_file")
+  local case_dir="$RESULT_DIR/${tag,,}"
+  local log_file="$case_dir/$base.log"
+  local start_ms
+  local end_ms
+  local elapsed_ms
+
+  mkdir -p "$case_dir"
+  echo -n "[$tag] 测试 $base ... "
+  start_ms=$(now_ms)
+  if "$VERIFY_ASM" "$full_path" "$case_dir" --run > "$log_file" 2>&1; then
+    end_ms=$(now_ms)
+    elapsed_ms=$((end_ms - start_ms))
+    total_elapsed_ms=$((total_elapsed_ms + elapsed_ms))
+    echo -e "${GREEN} 通过${NC} ($(format_ms "$elapsed_ms"))"
+    record_pass
+  else
+    end_ms=$(now_ms)
+    elapsed_ms=$((end_ms - start_ms))
+    total_elapsed_ms=$((total_elapsed_ms + elapsed_ms))
+    echo -e "${RED} 失败${NC} ($(format_ms "$elapsed_ms"))"
+    record_fail "$tag" "$base"
+  fi
+}
+
 echo -e "\n${BLUE}>>> 阶段 1：快速回归${NC}"
 for case_file in "${QUICK_IR_CASES[@]}"; do
   run_ir_case "$case_file" "QUICK"
@@ -185,6 +219,20 @@ if [[ $RUN_PERFORMANCE -eq 1 ]]; then
   done
 else
   echo -e "\n${YELLOW}>>> 已跳过性能测试组 (--skip-performance)${NC}"
+fi
+
+if [[ $RUN_ASM -eq 1 ]]; then
+  echo -e "\n${BLUE}>>> 阶段 4：AArch64 汇编 + QEMU 全量验证${NC}"
+  for case_file in "${FUNCTIONAL_CASES[@]}"; do
+    run_asm_case "$case_file" "ASM-FUNC"
+  done
+  if [[ $RUN_PERFORMANCE -eq 1 ]]; then
+    for case_file in "${PERFORMANCE_CASES[@]}"; do
+      run_asm_case "$case_file" "ASM-PERF"
+    done
+  fi
+else
+  echo -e "\n${YELLOW}>>> 已跳过 AArch64 汇编/QEMU 验证 (--skip-asm)${NC}"
 fi
 
 total_cases=$((passed + failed))
@@ -207,8 +255,16 @@ if [[ $failed -gt 0 ]]; then
 fi
 
 if [[ $RUN_PERFORMANCE -eq 1 ]]; then
-  echo -e "\n${GREEN}Lab4 功能与性能 IR 全量验证通过。${NC}"
+  if [[ $RUN_ASM -eq 1 ]]; then
+    echo -e "\n${GREEN}Lab4 IR 与 AArch64/QEMU 全量验证通过。${NC}"
+  else
+    echo -e "\n${GREEN}Lab4 功能与性能 IR 全量验证通过。${NC}"
+  fi
 else
-  echo -e "\n${GREEN}Lab4 快速回归与功能 IR 全量验证通过（性能组已跳过）。${NC}"
+  if [[ $RUN_ASM -eq 1 ]]; then
+    echo -e "\n${GREEN}Lab4 快速回归、功能 IR 与 AArch64/QEMU 验证通过（性能 IR 已跳过）。${NC}"
+  else
+    echo -e "\n${GREEN}Lab4 快速回归与功能 IR 全量验证通过（性能组已跳过）。${NC}"
+  fi
 fi
 exit 0

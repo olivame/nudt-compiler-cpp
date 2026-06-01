@@ -23,8 +23,10 @@ MIRContext& DefaultContext();
 enum class PhysReg { 
   W0, W1, W2, W3, W4, W5, W6, W7,
   W8, W9, W10, W11, W12, W13, W14, W15,
+  W19, W20, W21, W22,
   X0, X1, X2, X3, X4, X5, X6, X7,
   X8, X9, X10, X11, X12, X13, X14, X15,
+  X19, X20, X21, X22,
   X16, X17,
   S0, S1, S2, S3, S4, S5, S6, S7,
   S8, S9, S10, S11, S12, S13, S14, S15,
@@ -38,6 +40,7 @@ enum class Opcode {
   Epilogue,
   MovImm,
   MovRR,
+  PhiCopy,
   LoadStack,
   StoreStack,
   AddrStack,
@@ -70,13 +73,16 @@ enum class Opcode {
   Ret,
 };
 
-enum class CondCode { EQ, NE, LT, LE, GT, GE };
+enum class CondCode { EQ, NE, LT, LE, GT, GE, MI, LS };
+
+enum class RegClass { GPR32, GPR64, FPR32 };
 
 class Operand {
  public:
-  enum class Kind { Reg, Imm, FrameIndex, Label, Global, Cond };
+  enum class Kind { Reg, VReg, Imm, FrameIndex, Label, Global, Cond };
 
   static Operand Reg(PhysReg reg);
+  static Operand VReg(int id);
   static Operand Imm(int value);
   static Operand FrameIndex(int index);
   static Operand Label(const std::string& name);
@@ -85,6 +91,7 @@ class Operand {
 
   Kind GetKind() const { return kind_; }
   PhysReg GetReg() const { return reg_; }
+  int GetVReg() const { return imm_; }
   int GetImm() const { return imm_; }
   int GetFrameIndex() const { return imm_; }
   const std::string& GetLabel() const { return label_; }
@@ -105,6 +112,7 @@ class MachineInstr {
   MachineInstr(Opcode opcode, std::vector<Operand> operands = {});
 
   Opcode GetOpcode() const { return opcode_; }
+  std::vector<Operand>& GetOperands() { return operands_; }
   const std::vector<Operand>& GetOperands() const { return operands_; }
 
  private:
@@ -116,6 +124,11 @@ struct FrameSlot {
   int index = 0;
   int size = 4;
   int offset = 0;
+};
+
+struct VRegInfo {
+  int id = -1;
+  RegClass reg_class = RegClass::GPR32;
 };
 
 class MachineBasicBlock {
@@ -144,6 +157,11 @@ class MachineFunction {
   std::vector<std::unique_ptr<MachineBasicBlock>>& GetBlocks() { return blocks_; }
   const std::vector<std::unique_ptr<MachineBasicBlock>>& GetBlocks() const { return blocks_; }
 
+  int CreateVReg(RegClass reg_class);
+  const VRegInfo& GetVRegInfo(int id) const;
+  std::vector<VRegInfo>& GetVRegs() { return vregs_; }
+  const std::vector<VRegInfo>& GetVRegs() const { return vregs_; }
+
   int CreateFrameIndex(int size = 4);
   FrameSlot& GetFrameSlot(int index);
   const FrameSlot& GetFrameSlot(int index) const;
@@ -155,6 +173,7 @@ class MachineFunction {
  private:
   std::string name_;
   std::vector<std::unique_ptr<MachineBasicBlock>> blocks_;
+  std::vector<VRegInfo> vregs_;
   std::vector<FrameSlot> frame_slots_;
   int frame_size_ = 0;
 };
@@ -182,6 +201,7 @@ class MachineModule {
 
 std::unique_ptr<MachineModule> LowerToMIR(const ir::Module& module);
 void RunRegAlloc(MachineFunction& function);
+void RunPeephole(MachineFunction& function);
 void RunFrameLowering(MachineFunction& function);
 void PrintAsm(const MachineModule& module, std::ostream& os);
 

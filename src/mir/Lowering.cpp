@@ -10,7 +10,21 @@
 namespace mir {
 namespace {
 
-using ValueSlotMap = std::unordered_map<const ir::Value*, int>;
+struct ValueLoc {
+  enum class Kind { FrameSlot, VReg };
+
+  Kind kind = Kind::FrameSlot;
+  int value = -1;
+
+  static ValueLoc FrameSlot(int index) { return ValueLoc{Kind::FrameSlot, index}; }
+  static ValueLoc VReg(int id) { return ValueLoc{Kind::VReg, id}; }
+};
+
+using ValueLocMap = std::unordered_map<const ir::Value*, ValueLoc>;
+using PhiMap =
+    std::unordered_map<const ir::BasicBlock*, std::vector<const ir::PhiInst*>>;
+using EdgeBlockMap =
+    std::unordered_map<const ir::BasicBlock*, std::vector<MachineBasicBlock*>>;
 
 int AlignTo(int value, int align) {
   return ((value + align - 1) / align) * align;
@@ -22,24 +36,25 @@ bool IsPointerLike(const ir::Type& ty) {
 
 bool IsFloatLike(const ir::Type& ty) { return ty.IsFloat(); }
 
-PhysReg ToXReg(PhysReg reg) {
-  if ((int)reg >= (int)PhysReg::W0 && (int)reg <= (int)PhysReg::W15) {
-    return static_cast<PhysReg>((int)reg - (int)PhysReg::W0 + (int)PhysReg::X0);
-  }
-  return reg;
+RegClass GetRegClass(const ir::Type& ty) {
+  if (IsFloatLike(ty)) return RegClass::FPR32;
+  if (IsPointerLike(ty)) return RegClass::GPR64;
+  return RegClass::GPR32;
 }
 
-PhysReg ToSReg(PhysReg reg) {
-  if ((int)reg >= (int)PhysReg::W0 && (int)reg <= (int)PhysReg::W15) {
-    return static_cast<PhysReg>((int)reg - (int)PhysReg::W0 + (int)PhysReg::S0);
+size_t GetTypeSize(const ir::Type& ty) {
+  if (ty.IsInt32() || ty.IsFloat()) return 4;
+  if (ty.IsPointer() || ty.IsPtrInt32() || ty.IsPtrFloat()) return 8;
+  if (ty.IsArray()) {
+    return ty.GetNumElements() * GetTypeSize(*ty.GetElementType());
   }
-  return reg;
+  return 0;
 }
 
 struct ArgLoc {
   bool in_reg = false;
   PhysReg reg = PhysReg::W0;
-  int stack_offset = 0;  // bytes from stack-args base
+  int stack_offset = 0;
 };
 
 ArgLoc GetFunctionArgLoc(const ir::Function& func, size_t arg_no) {
@@ -76,239 +91,222 @@ ArgLoc GetFunctionArgLoc(const ir::Function& func, size_t arg_no) {
       FormatError("mir", "函数参数索引越界: " + std::to_string(arg_no)));
 }
 
-void EmitValueToReg(const ir::Value* value, PhysReg target,
-                    const ValueSlotMap& slots, MachineBasicBlock& block) {
-  bool is_ptr = IsPointerLike(*value->GetType());
-  bool is_float = IsFloatLike(*value->GetType());
-  
-  if (is_ptr) {
-    target = ToXReg(target);
-  } else if (is_float) {
-    target = ToSReg(target);
+Operand CreateVReg(MachineFunction& function, RegClass reg_class) {
+  return Operand::VReg(function.CreateVReg(reg_class));
+}
+
+void RememberVReg(ValueLocMap& locs, const ir::Value* value, const Operand& operand) {
+  if (!value || operand.GetKind() != Operand::Kind::VReg) return;
+  locs[value] = ValueLoc::VReg(operand.GetVReg());
+}
+
+std::vector<const ir::PhiInst*> CollectPhis(const ir::BasicBlock& block) {
+  std::vector<const ir::PhiInst*> phis;
+  for (const auto& inst : block.GetInstructions()) {
+    auto* phi = dynamic_cast<const ir::PhiInst*>(inst.get());
+    if (!phi) break;
+    phis.push_back(phi);
+  }
+  return phis;
+}
+
+void BindValueLocation(const ir::Value& value, const Operand& result,
+                       MachineFunction& function, MachineBasicBlock& block,
+                       ValueLocMap& locs) {
+  if (result.GetKind() != Operand::Kind::VReg) return;
+  auto* def_inst = dynamic_cast<const ir::Instruction*>(&value);
+  bool is_block_local = false;
+  if (def_inst && def_inst->GetParent()) {
+    is_block_local = true;
+    auto* def_block = def_inst->GetParent();
+    for (const auto& use : value.GetUses()) {
+      auto* user_inst = dynamic_cast<ir::Instruction*>(use.GetUser());
+      if (!user_inst || user_inst->GetParent() != def_block) {
+        is_block_local = false;
+        break;
+      }
+    }
+  }
+
+  if (is_block_local) {
+    RememberVReg(locs, &value, result);
+    return;
+  }
+
+  int slot = function.CreateFrameIndex(static_cast<int>(GetTypeSize(*value.GetType())));
+  block.Append(Opcode::StoreStack, {result, Operand::FrameIndex(slot)});
+  locs[&value] = ValueLoc::FrameSlot(slot);
+}
+
+Operand MaterializeValue(const ir::Value* value, MachineFunction& function,
+                         const ValueLocMap& locs, MachineBasicBlock& block) {
+  if (!value || !value->GetType()) {
+    throw std::runtime_error(FormatError("mir", "无法物化空值或缺失类型的值"));
   }
 
   if (auto* constant = dynamic_cast<const ir::ConstantInt*>(value)) {
-    block.Append(Opcode::MovImm,
-                 {Operand::Reg(target), Operand::Imm(constant->GetValue())});
-    return;
+    Operand dst = CreateVReg(function, RegClass::GPR32);
+    block.Append(Opcode::MovImm, {dst, Operand::Imm(constant->GetValue())});
+    return dst;
   }
 
   if (auto* cf = dynamic_cast<const ir::ConstantFloat*>(value)) {
     float f = cf->GetValue();
     uint32_t bits;
     std::memcpy(&bits, &f, 4);
-    // mov w10, #bits; fmov target, w10
-    block.Append(Opcode::MovImm, {Operand::Reg(PhysReg::W10), Operand::Imm((int)bits)});
-    block.Append(Opcode::MovRR, {Operand::Reg(target), Operand::Reg(PhysReg::W10)});
-    return;
+    Operand bits_reg = CreateVReg(function, RegClass::GPR32);
+    Operand dst = CreateVReg(function, RegClass::FPR32);
+    block.Append(Opcode::MovImm, {bits_reg, Operand::Imm(static_cast<int>(bits))});
+    block.Append(Opcode::MovRR, {dst, bits_reg});
+    return dst;
   }
 
   if (auto* gv = dynamic_cast<const ir::GlobalVariable*>(value)) {
-    // This loads the VALUE of the global, not its address
-    block.Append(Opcode::LoadGlobal,
-                 {Operand::Reg(target), Operand::Global(gv->GetName())});
-    return;
+    Operand dst = CreateVReg(function, GetRegClass(*gv->GetType()));
+    block.Append(Opcode::LoadGlobal, {dst, Operand::Global(gv->GetName())});
+    return dst;
   }
 
-  if (auto* arg = dynamic_cast<const ir::Argument*>(value)) {
-    const auto* parent = arg->GetParent();
-    if (!parent) {
-      throw std::runtime_error(FormatError("mir", "参数未绑定到函数"));
-    }
-    const ArgLoc loc = GetFunctionArgLoc(*parent, arg->GetArgNo());
-    if (loc.in_reg) {
-      block.Append(Opcode::MovRR, {Operand::Reg(target), Operand::Reg(loc.reg)});
-    } else {
-      // Incoming stack args are at [old_sp + offset]. After prologue:
-      // x29 = old_sp - 16, so address is [x29 + 16 + offset].
-      const int fp_offset = 16 + loc.stack_offset;
-      if (fp_offset <= 4095) {
-        block.Append(Opcode::AddRRI, {Operand::Reg(PhysReg::X10),
-                                      Operand::Reg(PhysReg::X29),
-                                      Operand::Imm(fp_offset)});
-      } else {
-        block.Append(Opcode::MovImm, {Operand::Reg(PhysReg::X11),
-                                      Operand::Imm(fp_offset)});
-        block.Append(Opcode::AddRR, {Operand::Reg(PhysReg::X10),
-                                     Operand::Reg(PhysReg::X29),
-                                     Operand::Reg(PhysReg::X11)});
-      }
-      block.Append(Opcode::LoadR, {Operand::Reg(target), Operand::Reg(PhysReg::X10)});
-    }
-    return;
-  }
-
-  auto it = slots.find(value);
-  if (it == slots.end()) {
+  auto it = locs.find(value);
+  if (it == locs.end()) {
     throw std::runtime_error(
-        FormatError("mir", "找不到值对应的栈槽: " + value->GetName()));
+        FormatError("mir", "找不到值对应的位置: " + value->GetName()));
   }
 
-  block.Append(Opcode::LoadStack, {Operand::Reg(target), Operand::FrameIndex(it->second)});
+  if (it->second.kind == ValueLoc::Kind::VReg) {
+    return Operand::VReg(it->second.value);
+  }
+
+  Operand dst = CreateVReg(function, GetRegClass(*value->GetType()));
+  block.Append(Opcode::LoadStack, {dst, Operand::FrameIndex(it->second.value)});
+  return dst;
 }
 
-void EmitAddrToReg(const ir::Value* value, PhysReg target,
-                    const MachineFunction& function,
-                    const ValueSlotMap& slots, MachineBasicBlock& block) {
-   if (auto* gv = dynamic_cast<const ir::GlobalVariable*>(value)) {
-     // adrp x10, gv; add x10, x10, :lo12:gv
-     block.Append(Opcode::MovImm, {Operand::Reg(target), Operand::Global(gv->GetName())}); // Special case for address
-     return;
-   }
-
-   if (auto* arg = dynamic_cast<const ir::Argument*>(value)) {
-     // Argument is already an address (pointer)
-     EmitValueToReg(arg, target, slots, block);
-     return;
-   }
-
-   auto it = slots.find(value);
-  if (it != slots.end()) {
-    // Check if it's an alloca (frame index) or a stored address
-    // For alloca, we want the address: add x10, x29, #offset
-    // For stored address, we want to load it: ldr x10, [x29, #offset]
-    
-    // In our simple lowering, alloca's value in 'slots' is the frame index.
-    // If 'value' is an AllocaInst, we compute its address.
-    if (dynamic_cast<const ir::AllocaInst*>(value)) {
-      block.Append(Opcode::AddrStack, {Operand::Reg(target), Operand::FrameIndex(it->second)});
-      return;
-    }
-    
-    // Otherwise it's a stored address (from a GEP)
-    block.Append(Opcode::LoadStack, {Operand::Reg(target), Operand::FrameIndex(it->second)});
-    return;
+Operand MaterializeAddress(const ir::Value* value, MachineFunction& function,
+                           const ValueLocMap& locs, MachineBasicBlock& block) {
+  if (auto* gv = dynamic_cast<const ir::GlobalVariable*>(value)) {
+    Operand dst = CreateVReg(function, RegClass::GPR64);
+    block.Append(Opcode::MovImm, {dst, Operand::Global(gv->GetName())});
+    return dst;
   }
 
-  throw std::runtime_error(FormatError("mir", "无法获取地址: " + value->GetName()));
-}
-
-size_t GetTypeSize(const ir::Type& ty) {
-  if (ty.IsInt32() || ty.IsFloat()) return 4;
-  if (ty.IsPointer() || ty.IsPtrInt32() || ty.IsPtrFloat()) return 8;
-  if (ty.IsArray()) {
-    return ty.GetNumElements() * GetTypeSize(*ty.GetElementType());
+  auto it = locs.find(value);
+  if (it == locs.end()) {
+    throw std::runtime_error(FormatError("mir", "无法获取地址: " + value->GetName()));
   }
-  return 0;
+
+  if (it->second.kind == ValueLoc::Kind::VReg) {
+    return Operand::VReg(it->second.value);
+  }
+
+  Operand dst = CreateVReg(function, RegClass::GPR64);
+  if (dynamic_cast<const ir::AllocaInst*>(value)) {
+    block.Append(Opcode::AddrStack, {dst, Operand::FrameIndex(it->second.value)});
+  } else {
+    block.Append(Opcode::LoadStack, {dst, Operand::FrameIndex(it->second.value)});
+  }
+  return dst;
 }
 
 void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
-                      MachineBasicBlock& block, ValueSlotMap& slots) {
+                      MachineBasicBlock& block, ValueLocMap& locs) {
   switch (inst.GetOpcode()) {
     case ir::Opcode::Alloca: {
       auto& alloca = static_cast<const ir::AllocaInst&>(inst);
-      // AllocaInst's type is PointerType. We want the size of the pointed type.
       size_t size = GetTypeSize(*alloca.GetType()->GetPointedType());
-      slots.emplace(&inst, function.CreateFrameIndex(static_cast<int>(size)));
+      locs.emplace(&inst,
+                   ValueLoc::FrameSlot(function.CreateFrameIndex(static_cast<int>(size))));
       return;
     }
     case ir::Opcode::Store: {
       auto& store = static_cast<const ir::StoreInst&>(inst);
-      PhysReg val_reg = PhysReg::W8;
-      EmitValueToReg(store.GetValue(), val_reg, slots, block);
-      if (IsPointerLike(*store.GetValue()->GetType())) {
-        val_reg = ToXReg(val_reg);
-      } else if (IsFloatLike(*store.GetValue()->GetType())) {
-        val_reg = ToSReg(val_reg);
-      }
-      
-      // If ptr is a global or stored address (GEP result), we use LoadR/StoreR logic
+      Operand value_op = MaterializeValue(store.GetValue(), function, locs, block);
       if (auto* gv = dynamic_cast<const ir::GlobalVariable*>(store.GetPtr())) {
-        block.Append(Opcode::StoreGlobal, {Operand::Reg(val_reg), Operand::Global(gv->GetName())});
+        block.Append(Opcode::StoreGlobal, {value_op, Operand::Global(gv->GetName())});
       } else if (auto* alloca = dynamic_cast<const ir::AllocaInst*>(store.GetPtr())) {
-        auto it = slots.find(alloca);
-        if (it == slots.end()) throw std::runtime_error("Alloca not found");
-        block.Append(Opcode::StoreStack, {Operand::Reg(val_reg), Operand::FrameIndex(it->second)});
+        auto it = locs.find(alloca);
+        if (it == locs.end() || it->second.kind != ValueLoc::Kind::FrameSlot) {
+          throw std::runtime_error("Alloca not found");
+        }
+        block.Append(Opcode::StoreStack, {value_op, Operand::FrameIndex(it->second.value)});
       } else {
-        // Pointer is in a register (from GEP)
-        EmitAddrToReg(store.GetPtr(), PhysReg::X10, function, slots, block);
-        block.Append(Opcode::StoreR, {Operand::Reg(val_reg), Operand::Reg(PhysReg::X10)});
+        Operand addr = MaterializeAddress(store.GetPtr(), function, locs, block);
+        block.Append(Opcode::StoreR, {value_op, addr});
       }
       return;
     }
     case ir::Opcode::Load: {
       auto& load = static_cast<const ir::LoadInst&>(inst);
-      int dst_slot = function.CreateFrameIndex(static_cast<int>(GetTypeSize(*load.GetType())));
-      PhysReg dst_reg = PhysReg::W8;
-      if (IsPointerLike(*load.GetType())) {
-        dst_reg = ToXReg(dst_reg);
-      } else if (IsFloatLike(*load.GetType())) {
-        dst_reg = ToSReg(dst_reg);
-      }
-      
+      Operand dst = CreateVReg(function, GetRegClass(*load.GetType()));
+
       if (auto* gv = dynamic_cast<const ir::GlobalVariable*>(load.GetPtr())) {
-        block.Append(Opcode::LoadGlobal, {Operand::Reg(dst_reg), Operand::Global(gv->GetName())});
+        block.Append(Opcode::LoadGlobal, {dst, Operand::Global(gv->GetName())});
       } else if (auto* alloca = dynamic_cast<const ir::AllocaInst*>(load.GetPtr())) {
-        auto it = slots.find(alloca);
-        if (it == slots.end()) throw std::runtime_error("Alloca not found");
-        block.Append(Opcode::LoadStack, {Operand::Reg(dst_reg), Operand::FrameIndex(it->second)});
+        auto it = locs.find(alloca);
+        if (it == locs.end() || it->second.kind != ValueLoc::Kind::FrameSlot) {
+          throw std::runtime_error("Alloca not found");
+        }
+        block.Append(Opcode::LoadStack, {dst, Operand::FrameIndex(it->second.value)});
       } else {
-        // Pointer is in a register (from GEP)
-        EmitAddrToReg(load.GetPtr(), PhysReg::X10, function, slots, block);
-        block.Append(Opcode::LoadR, {Operand::Reg(dst_reg), Operand::Reg(PhysReg::X10)});
+        Operand addr = MaterializeAddress(load.GetPtr(), function, locs, block);
+        block.Append(Opcode::LoadR, {dst, addr});
       }
-      
-      block.Append(Opcode::StoreStack, {Operand::Reg(dst_reg), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::GEP: {
       auto& gep = static_cast<const ir::GEPInst&>(inst);
-      int dst_slot = function.CreateFrameIndex(8); // Address is 8 bytes
-      
-      EmitAddrToReg(gep.GetPtr(), PhysReg::X10, function, slots, block);
-      
-      // Initial type is the pointed type of the base pointer
+      Operand base = MaterializeAddress(gep.GetPtr(), function, locs, block);
+      Operand acc = CreateVReg(function, RegClass::GPR64);
+      block.Append(Opcode::MovRR, {acc, base});
+
       std::shared_ptr<ir::Type> cur_ty = gep.GetPtr()->GetType()->GetPointedType();
-      
       for (size_t i = 0; i < gep.GetIndices().size(); ++i) {
         ir::Value* index_val = gep.GetIndices()[i];
-        
-        // Skip index 0 if it's the first index and we're starting from a pointer
+
         if (i == 0) {
-          if (auto* ci = dynamic_cast<ir::ConstantInt*>(index_val)) {
-            if (ci->GetValue() == 0) {
-              continue;
-            }
+          if (auto* ci = dynamic_cast<ir::ConstantInt*>(index_val); ci && ci->GetValue() == 0) {
+            continue;
           }
-          EmitValueToReg(index_val, PhysReg::W8, slots, block);
+          Operand index = MaterializeValue(index_val, function, locs, block);
           size_t element_size = GetTypeSize(*cur_ty);
-          // Use X8 for 64-bit multiplication if element_size is large, 
-          // but for simple cases we can use AddRRR_LSL with W8 for auto sxtw
           if (element_size == 4) {
-            block.Append(Opcode::AddRRR_LSL, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::W8), Operand::Imm(2)});
+            block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(2)});
           } else if (element_size == 8) {
-            block.Append(Opcode::AddRRR_LSL, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::W8), Operand::Imm(3)});
+            block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(3)});
           } else {
-            block.Append(Opcode::Sxtw, {Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::W8)});
-            block.Append(Opcode::MovImm, {Operand::Reg(PhysReg::X9), Operand::Imm(static_cast<int>(element_size))});
-            block.Append(Opcode::MulRR, {Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::X9)});
-            block.Append(Opcode::AddRR, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X8)});
+            Operand xindex = CreateVReg(function, RegClass::GPR64);
+            Operand scale = CreateVReg(function, RegClass::GPR64);
+            block.Append(Opcode::Sxtw, {xindex, index});
+            block.Append(Opcode::MovImm, {scale, Operand::Imm(static_cast<int>(element_size))});
+            block.Append(Opcode::MulRR, {xindex, xindex, scale});
+            block.Append(Opcode::AddRR, {acc, acc, xindex});
           }
           continue;
         }
 
-        if (cur_ty->IsArray()) {
-          size_t element_size = GetTypeSize(*cur_ty->GetElementType());
-          EmitValueToReg(index_val, PhysReg::W8, slots, block);
-          if (element_size == 4) {
-            block.Append(Opcode::AddRRR_LSL, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::W8), Operand::Imm(2)});
-          } else if (element_size == 8) {
-            block.Append(Opcode::AddRRR_LSL, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::W8), Operand::Imm(3)});
-          } else {
-            block.Append(Opcode::Sxtw, {Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::W8)});
-            block.Append(Opcode::MovImm, {Operand::Reg(PhysReg::X9), Operand::Imm(static_cast<int>(element_size))});
-            block.Append(Opcode::MulRR, {Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::X8), Operand::Reg(PhysReg::X9)});
-            block.Append(Opcode::AddRR, {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X8)});
-          }
-          cur_ty = cur_ty->GetElementType();
-        } else {
+        if (!cur_ty->IsArray()) {
           throw std::runtime_error(FormatError("mir", "GEP 索引超出范围或类型不是数组"));
         }
+        size_t element_size = GetTypeSize(*cur_ty->GetElementType());
+        Operand index = MaterializeValue(index_val, function, locs, block);
+        if (element_size == 4) {
+          block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(2)});
+        } else if (element_size == 8) {
+          block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(3)});
+        } else {
+          Operand xindex = CreateVReg(function, RegClass::GPR64);
+          Operand scale = CreateVReg(function, RegClass::GPR64);
+          block.Append(Opcode::Sxtw, {xindex, index});
+          block.Append(Opcode::MovImm, {scale, Operand::Imm(static_cast<int>(element_size))});
+          block.Append(Opcode::MulRR, {xindex, xindex, scale});
+          block.Append(Opcode::AddRR, {acc, acc, xindex});
+        }
+        cur_ty = cur_ty->GetElementType();
       }
-      
-      block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::X10), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+
+      BindValueLocation(inst, acc, function, block, locs);
       return;
     }
     case ir::Opcode::Call: {
@@ -351,18 +349,11 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
 
       for (size_t i = 0; i < args.size(); ++i) {
         const ArgLoc& loc = arg_locs[i];
+        Operand src = MaterializeValue(args[i], function, locs, block);
         if (loc.in_reg) {
-          EmitValueToReg(args[i], loc.reg, slots, block);
+          block.Append(Opcode::MovRR, {Operand::Reg(loc.reg), src});
           continue;
         }
-
-        PhysReg val_reg = PhysReg::W8;
-        if (IsPointerLike(*args[i]->GetType())) {
-          val_reg = ToXReg(val_reg);
-        } else if (IsFloatLike(*args[i]->GetType())) {
-          val_reg = ToSReg(val_reg);
-        }
-        EmitValueToReg(args[i], val_reg, slots, block);
 
         if (loc.stack_offset == 0) {
           block.Append(Opcode::MovRR,
@@ -378,8 +369,7 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
                                        Operand::Reg(PhysReg::SP),
                                        Operand::Reg(PhysReg::X11)});
         }
-        block.Append(Opcode::StoreR,
-                     {Operand::Reg(val_reg), Operand::Reg(PhysReg::X10)});
+        block.Append(Opcode::StoreR, {src, Operand::Reg(PhysReg::X10)});
       }
 
       block.Append(Opcode::Call, {Operand::Label(call.GetFunc()->GetName())});
@@ -391,17 +381,15 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
                                      Operand::Reg(PhysReg::SP),
                                      Operand::Reg(PhysReg::X11)});
       }
-      
+
       if (!call.GetType()->IsVoid()) {
-        int dst_slot = function.CreateFrameIndex(static_cast<int>(GetTypeSize(*call.GetType())));
-        PhysReg ret_reg = PhysReg::W0;
-        if (IsFloatLike(*call.GetType())) {
-          ret_reg = ToSReg(ret_reg);
-        } else if (IsPointerLike(*call.GetType())) {
-          ret_reg = ToXReg(ret_reg);
-        }
-        block.Append(Opcode::StoreStack, {Operand::Reg(ret_reg), Operand::FrameIndex(dst_slot)});
-        slots.emplace(&inst, dst_slot);
+        Operand dst = CreateVReg(function, GetRegClass(*call.GetType()));
+        PhysReg ret_reg = IsFloatLike(*call.GetType())
+                              ? PhysReg::S0
+                              : (IsPointerLike(*call.GetType()) ? PhysReg::X0
+                                                                : PhysReg::W0);
+        block.Append(Opcode::MovRR, {dst, Operand::Reg(ret_reg)});
+        BindValueLocation(inst, dst, function, block, locs);
       }
       return;
     }
@@ -411,122 +399,104 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     case ir::Opcode::Div:
     case ir::Opcode::Mod: {
       auto& bin = static_cast<const ir::BinaryInst&>(inst);
-      int dst_slot = function.CreateFrameIndex();
-      
+      Operand lhs = MaterializeValue(bin.GetLhs(), function, locs, block);
+      Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
+      Operand dst = CreateVReg(function, GetRegClass(*bin.GetType()));
+
       if (bin.GetType()->IsFloat()) {
-        PhysReg lhs_reg = PhysReg::W8;
-        PhysReg rhs_reg = PhysReg::W9;
-        EmitValueToReg(bin.GetLhs(), lhs_reg, slots, block);
-        EmitValueToReg(bin.GetRhs(), rhs_reg, slots, block);
-        lhs_reg = ToSReg(lhs_reg);
-        rhs_reg = ToSReg(rhs_reg);
-        
         Opcode op;
         if (inst.GetOpcode() == ir::Opcode::Add) op = Opcode::FAdd;
         else if (inst.GetOpcode() == ir::Opcode::Sub) op = Opcode::FSub;
         else if (inst.GetOpcode() == ir::Opcode::Mul) op = Opcode::FMUL;
         else if (inst.GetOpcode() == ir::Opcode::Div) op = Opcode::FDiv;
         else throw std::runtime_error("Float mod not supported");
-        
-        block.Append(op, {Operand::Reg(PhysReg::S0), Operand::Reg(lhs_reg), Operand::Reg(rhs_reg)});
-        block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::S0), Operand::FrameIndex(dst_slot)});
-      } else {
-        EmitValueToReg(bin.GetLhs(), PhysReg::W8, slots, block);
-        EmitValueToReg(bin.GetRhs(), PhysReg::W9, slots, block);
-        
-        if (inst.GetOpcode() == ir::Opcode::Add) {
-          block.Append(Opcode::AddRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
-        } else if (inst.GetOpcode() == ir::Opcode::Sub) {
-          block.Append(Opcode::SubRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
-        } else if (inst.GetOpcode() == ir::Opcode::Mul) {
-          block.Append(Opcode::MulRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
-        } else if (inst.GetOpcode() == ir::Opcode::Div) {
-          block.Append(Opcode::SDivRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
-        } else if (inst.GetOpcode() == ir::Opcode::Mod) {
-          // srem w10, w8, w9 => sdiv w10, w8, w9; msub w8, w10, w9, w8
-          block.Append(Opcode::SDivRR, {Operand::Reg(PhysReg::W10), Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
-          block.Append(Opcode::MSubRRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W10), Operand::Reg(PhysReg::W9), Operand::Reg(PhysReg::W8)});
-        }
-        block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::W8), Operand::FrameIndex(dst_slot)});
+        block.Append(op, {dst, lhs, rhs});
+      } else if (inst.GetOpcode() == ir::Opcode::Add) {
+        block.Append(Opcode::AddRR, {dst, lhs, rhs});
+      } else if (inst.GetOpcode() == ir::Opcode::Sub) {
+        block.Append(Opcode::SubRR, {dst, lhs, rhs});
+      } else if (inst.GetOpcode() == ir::Opcode::Mul) {
+        block.Append(Opcode::MulRR, {dst, lhs, rhs});
+      } else if (inst.GetOpcode() == ir::Opcode::Div) {
+        block.Append(Opcode::SDivRR, {dst, lhs, rhs});
+      } else if (inst.GetOpcode() == ir::Opcode::Mod) {
+        Operand q = CreateVReg(function, RegClass::GPR32);
+        block.Append(Opcode::SDivRR, {q, lhs, rhs});
+        block.Append(Opcode::MSubRRR, {dst, q, rhs, lhs});
       }
-      
-      slots.emplace(&inst, dst_slot);
+
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::SIToFP: {
-      auto& fcvt = static_cast<const ir::UnaryInst&>(inst);
-      int dst_slot = function.CreateFrameIndex();
-      EmitValueToReg(fcvt.GetUnaryOperand(), PhysReg::W8, slots, block);
-      block.Append(Opcode::FCvtSI2FP, {Operand::Reg(PhysReg::S0), Operand::Reg(PhysReg::W8)});
-      block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::S0), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+      auto& conv = static_cast<const ir::SIToFPInst&>(inst);
+      Operand src = MaterializeValue(conv.GetOperand(0), function, locs, block);
+      Operand dst = CreateVReg(function, RegClass::FPR32);
+      block.Append(Opcode::FCvtSI2FP, {dst, src});
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::FPToSI: {
-      auto& fcvt = static_cast<const ir::UnaryInst&>(inst);
-      int dst_slot = function.CreateFrameIndex();
-      EmitValueToReg(fcvt.GetUnaryOperand(), PhysReg::W8, slots, block);
-      block.Append(Opcode::FCvtFP2SI, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::S8)});
-      block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::W8), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+      auto& conv = static_cast<const ir::FPToSIInst&>(inst);
+      Operand src = MaterializeValue(conv.GetOperand(0), function, locs, block);
+      Operand dst = CreateVReg(function, RegClass::GPR32);
+      block.Append(Opcode::FCvtFP2SI, {dst, src});
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::Cmp:
     case ir::Opcode::FCmp: {
-      int dst_slot = function.CreateFrameIndex();
       ir::CmpOp ir_cc;
-      if (inst.GetOpcode() == ir::Opcode::Cmp) {
+      Operand lhs = Operand::Reg(PhysReg::WZR);
+      Operand rhs = Operand::Reg(PhysReg::WZR);
+      const bool is_float_cmp = inst.GetOpcode() == ir::Opcode::FCmp;
+      if (!is_float_cmp) {
         auto& cmp = static_cast<const ir::CmpInst&>(inst);
-        EmitValueToReg(cmp.GetLhs(), PhysReg::W8, slots, block);
-        EmitValueToReg(cmp.GetRhs(), PhysReg::W9, slots, block);
-        block.Append(Opcode::CmpRR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W9)});
+        lhs = MaterializeValue(cmp.GetLhs(), function, locs, block);
+        rhs = MaterializeValue(cmp.GetRhs(), function, locs, block);
+        block.Append(Opcode::CmpRR, {lhs, rhs});
         ir_cc = cmp.GetCmpOp();
       } else {
         auto& cmp = static_cast<const ir::FCmpInst&>(inst);
-        EmitValueToReg(cmp.GetLhs(), PhysReg::W8, slots, block);
-        EmitValueToReg(cmp.GetRhs(), PhysReg::W9, slots, block);
-        block.Append(Opcode::FCmp, {Operand::Reg(PhysReg::S8), Operand::Reg(PhysReg::S9)});
+        lhs = MaterializeValue(cmp.GetLhs(), function, locs, block);
+        rhs = MaterializeValue(cmp.GetRhs(), function, locs, block);
+        block.Append(Opcode::FCmp, {lhs, rhs});
         ir_cc = cmp.GetCmpOp();
       }
-      
+
       CondCode cc = CondCode::EQ;
       switch (ir_cc) {
         case ir::CmpOp::Eq: cc = CondCode::EQ; break;
         case ir::CmpOp::Ne: cc = CondCode::NE; break;
-        case ir::CmpOp::Lt: cc = CondCode::LT; break;
-        case ir::CmpOp::Le: cc = CondCode::LE; break;
+        case ir::CmpOp::Lt: cc = is_float_cmp ? CondCode::MI : CondCode::LT; break;
+        case ir::CmpOp::Le: cc = is_float_cmp ? CondCode::LS : CondCode::LE; break;
         case ir::CmpOp::Gt: cc = CondCode::GT; break;
         case ir::CmpOp::Ge: cc = CondCode::GE; break;
       }
-      
-      block.Append(Opcode::CSet, {Operand::Reg(PhysReg::W8), Operand::Cond(cc)});
-      block.Append(Opcode::StoreStack,
-                   {Operand::Reg(PhysReg::W8), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+
+      Operand dst = CreateVReg(function, RegClass::GPR32);
+      block.Append(Opcode::CSet, {dst, Operand::Cond(cc)});
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::Zext: {
       auto& zext = static_cast<const ir::ZextInst&>(inst);
-      int dst_slot = function.CreateFrameIndex();
-      EmitValueToReg(zext.GetValue(), PhysReg::W8, slots, block);
-      block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::W8), Operand::FrameIndex(dst_slot)});
-      slots.emplace(&inst, dst_slot);
+      Operand src = MaterializeValue(zext.GetValue(), function, locs, block);
+      Operand dst = CreateVReg(function, RegClass::GPR32);
+      block.Append(Opcode::MovRR, {dst, src});
+      BindValueLocation(inst, dst, function, block, locs);
       return;
     }
     case ir::Opcode::Neg: {
       auto& unary = static_cast<const ir::UnaryInst&>(inst);
-      int dst_slot = function.CreateFrameIndex();
+      Operand src = MaterializeValue(unary.GetUnaryOperand(), function, locs, block);
+      Operand dst = CreateVReg(function, GetRegClass(*unary.GetType()));
       if (unary.GetType()->IsFloat()) {
-        EmitValueToReg(unary.GetUnaryOperand(), PhysReg::W8, slots, block);
-        block.Append(Opcode::FNeg, {Operand::Reg(PhysReg::S0), Operand::Reg(PhysReg::S8)});
-        block.Append(Opcode::StoreStack, {Operand::Reg(PhysReg::S0), Operand::FrameIndex(dst_slot)});
+        block.Append(Opcode::FNeg, {dst, src});
       } else {
-        EmitValueToReg(unary.GetUnaryOperand(), PhysReg::W8, slots, block);
-        block.Append(Opcode::NegR, {Operand::Reg(PhysReg::W8), Operand::Reg(PhysReg::W8)});
-        block.Append(Opcode::StoreStack,
-                     {Operand::Reg(PhysReg::W8), Operand::FrameIndex(dst_slot)});
+        block.Append(Opcode::NegR, {dst, src});
       }
-      slots.emplace(&inst, dst_slot);
+      RememberVReg(locs, &inst, dst);
       return;
     }
     case ir::Opcode::Br: {
@@ -536,24 +506,183 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     }
     case ir::Opcode::CondBr: {
       auto& cbr = static_cast<const ir::CondBranchInst&>(inst);
-      EmitValueToReg(cbr.GetCond(), PhysReg::W8, slots, block);
-      // SysY IR CondBr uses i1. In MIR, we compare with 0.
-      block.Append(Opcode::BCond, {Operand::Cond(CondCode::NE), 
-                                   Operand::Reg(PhysReg::W8),
-                                   Operand::Label(cbr.GetTrueBlock()->GetName())});
+      Operand cond = MaterializeValue(cbr.GetCond(), function, locs, block);
+      block.Append(Opcode::BCond,
+                   {Operand::Cond(CondCode::NE), cond,
+                    Operand::Label(cbr.GetTrueBlock()->GetName())});
       block.Append(Opcode::B, {Operand::Label(cbr.GetFalseBlock()->GetName())});
       return;
     }
     case ir::Opcode::Ret: {
       auto& ret = static_cast<const ir::ReturnInst&>(inst);
       if (auto* val = ret.GetValue()) {
-        EmitValueToReg(val, PhysReg::W0, slots, block);
+        Operand src = MaterializeValue(val, function, locs, block);
+        PhysReg ret_reg = IsFloatLike(*val->GetType())
+                              ? PhysReg::S0
+                              : (IsPointerLike(*val->GetType()) ? PhysReg::X0
+                                                                : PhysReg::W0);
+        block.Append(Opcode::MovRR, {Operand::Reg(ret_reg), src});
       }
       block.Append(Opcode::Ret);
       return;
     }
     default:
-      throw std::runtime_error(FormatError("mir", "暂不支持该 IR 指令: " + std::to_string((int)inst.GetOpcode())));
+      throw std::runtime_error(
+          FormatError("mir", "暂不支持该 IR 指令: " + std::to_string((int)inst.GetOpcode())));
+  }
+}
+
+void MaterializeArguments(const ir::Function& ir_func, MachineFunction& machine_func,
+                          MachineBasicBlock& entry_block, ValueLocMap& locs) {
+  for (const auto& arg_ptr : ir_func.GetArgs()) {
+    auto* arg = arg_ptr.get();
+    if (!arg || !arg->GetType()) continue;
+
+    int slot = machine_func.CreateFrameIndex(static_cast<int>(GetTypeSize(*arg->GetType())));
+    locs[arg] = ValueLoc::FrameSlot(slot);
+    ArgLoc loc = GetFunctionArgLoc(ir_func, arg->GetArgNo());
+
+    if (loc.in_reg) {
+      entry_block.Append(Opcode::StoreStack,
+                         {Operand::Reg(loc.reg), Operand::FrameIndex(slot)});
+      continue;
+    }
+
+    const int fp_offset = 16 + loc.stack_offset;
+    if (fp_offset <= 4095) {
+      entry_block.Append(Opcode::AddRRI,
+                         {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X29),
+                          Operand::Imm(fp_offset)});
+    } else {
+      entry_block.Append(Opcode::MovImm,
+                         {Operand::Reg(PhysReg::X11), Operand::Imm(fp_offset)});
+      entry_block.Append(Opcode::AddRR,
+                         {Operand::Reg(PhysReg::X10), Operand::Reg(PhysReg::X29),
+                          Operand::Reg(PhysReg::X11)});
+    }
+
+    PhysReg tmp = IsFloatLike(*arg->GetType())
+                      ? PhysReg::S10
+                      : (IsPointerLike(*arg->GetType()) ? PhysReg::X10 : PhysReg::W10);
+    entry_block.Append(Opcode::LoadR, {Operand::Reg(tmp), Operand::Reg(PhysReg::X10)});
+    entry_block.Append(Opcode::StoreStack, {Operand::Reg(tmp), Operand::FrameIndex(slot)});
+  }
+}
+
+void RedirectMachineEdge(MachineBasicBlock& pred, const std::string& old_succ,
+                         const std::string& new_succ) {
+  for (auto& inst : pred.GetInstructions()) {
+    auto& ops = inst.GetOperands();
+    if (inst.GetOpcode() == Opcode::B && !ops.empty() &&
+        ops[0].GetKind() == Operand::Kind::Label &&
+        ops[0].GetLabel() == old_succ) {
+      ops[0] = Operand::Label(new_succ);
+      return;
+    }
+    if (inst.GetOpcode() == Opcode::BCond && ops.size() >= 3 &&
+        ops[2].GetKind() == Operand::Kind::Label &&
+        ops[2].GetLabel() == old_succ) {
+      ops[2] = Operand::Label(new_succ);
+      return;
+    }
+  }
+  throw std::runtime_error(FormatError("mir", "MIR 边重定向失败"));
+}
+
+void LowerPhiCopies(const ir::Function& ir_func, MachineFunction& machine_func,
+                    std::unordered_map<const ir::BasicBlock*, MachineBasicBlock*>& block_map,
+                    const PhiMap& block_phis, const ValueLocMap& locs,
+                    EdgeBlockMap& edge_blocks_after_pred) {
+  for (const auto& ir_bb : ir_func.GetBlocks()) {
+    auto phi_it = block_phis.find(ir_bb.get());
+    if (phi_it == block_phis.end() || phi_it->second.empty()) continue;
+
+    for (auto* pred : ir_bb->GetPredecessors()) {
+      if (!pred) continue;
+      auto pred_it = block_map.find(pred);
+      if (pred_it == block_map.end()) {
+        throw std::runtime_error(FormatError("mir", "找不到 phi 前驱对应的 MIR 块"));
+      }
+
+      std::string edge_name = pred->GetName() + ".to." + ir_bb->GetName() + ".phi";
+      auto& edge_block = machine_func.CreateBlock(edge_name);
+      edge_blocks_after_pred[pred].push_back(&edge_block);
+      RedirectMachineEdge(*pred_it->second, ir_bb->GetName(), edge_name);
+
+      struct PendingPhiCopy {
+        Operand dst;
+        int scratch_slot = -1;
+        RegClass reg_class = RegClass::GPR32;
+      };
+      std::vector<PendingPhiCopy> pending_copies;
+
+      for (const auto* phi : phi_it->second) {
+        Operand dst = MaterializeValue(phi, machine_func, locs, edge_block);
+        bool matched = false;
+        for (size_t i = 0; i < phi->GetNumIncoming(); ++i) {
+          if (phi->GetIncomingBlock(i) != pred) continue;
+          Operand src = MaterializeValue(phi->GetIncomingValue(i), machine_func, locs, edge_block);
+          RegClass reg_class = GetRegClass(*phi->GetType());
+          int scratch_slot =
+              machine_func.CreateFrameIndex(static_cast<int>(GetTypeSize(*phi->GetType())));
+          edge_block.Append(Opcode::StoreStack, {src, Operand::FrameIndex(scratch_slot)});
+          pending_copies.push_back({dst, scratch_slot, reg_class});
+          matched = true;
+          break;
+        }
+        if (!matched) {
+          throw std::runtime_error(FormatError("mir", "phi incoming 与前驱边不匹配"));
+        }
+      }
+
+      for (auto it = pending_copies.rbegin(); it != pending_copies.rend(); ++it) {
+        Operand tmp = CreateVReg(machine_func, it->reg_class);
+        edge_block.Append(Opcode::LoadStack, {tmp, Operand::FrameIndex(it->scratch_slot)});
+        edge_block.Append(Opcode::PhiCopy, {it->dst, tmp});
+      }
+
+      edge_block.Append(Opcode::B, {Operand::Label(ir_bb->GetName())});
+    }
+  }
+}
+
+void ReorderBlocksForLinearScan(
+    MachineFunction& machine_func, const ir::Function& ir_func,
+    const std::unordered_map<const ir::BasicBlock*, MachineBasicBlock*>& block_map,
+    const EdgeBlockMap& edge_blocks_after_pred) {
+  std::vector<MachineBasicBlock*> order;
+  order.reserve(machine_func.GetBlocks().size());
+
+  for (const auto& ir_bb : ir_func.GetBlocks()) {
+    auto block_it = block_map.find(ir_bb.get());
+    if (block_it == block_map.end()) {
+      throw std::runtime_error(FormatError("mir", "重排块顺序时缺少原始 MIR 块"));
+    }
+    order.push_back(block_it->second);
+    auto edge_it = edge_blocks_after_pred.find(ir_bb.get());
+    if (edge_it != edge_blocks_after_pred.end()) {
+      order.insert(order.end(), edge_it->second.begin(), edge_it->second.end());
+    }
+  }
+
+  auto& blocks = machine_func.GetBlocks();
+  auto old_blocks = std::move(blocks);
+  std::unordered_map<MachineBasicBlock*, std::unique_ptr<MachineBasicBlock>> pool;
+  for (auto& block : old_blocks) {
+    pool.emplace(block.get(), std::move(block));
+  }
+
+  for (MachineBasicBlock* block : order) {
+    auto it = pool.find(block);
+    if (it == pool.end()) {
+      throw std::runtime_error(FormatError("mir", "重排块顺序时未找到块实体"));
+    }
+    blocks.push_back(std::move(it->second));
+    pool.erase(it);
+  }
+
+  for (auto& [_, block] : pool) {
+    if (block) blocks.push_back(std::move(block));
   }
 }
 
@@ -563,7 +692,6 @@ std::unique_ptr<MachineModule> LowerToMIR(const ir::Module& module) {
   DefaultContext();
   auto machine_module = std::make_unique<MachineModule>();
 
-  // Lower global variables
   for (const auto& gv : module.GetGlobalVariables()) {
     GlobalVariable mir_gv;
     mir_gv.name = gv->GetName();
@@ -581,26 +709,46 @@ std::unique_ptr<MachineModule> LowerToMIR(const ir::Module& module) {
     machine_module->GetGlobals().push_back(mir_gv);
   }
 
-  // Lower functions
   for (const auto& ir_func : module.GetFunctions()) {
-    if (ir_func->GetBlocks().empty()) continue; // Skip declarations
-    
-    auto machine_func = std::make_unique<MachineFunction>(ir_func->GetName());
-    ValueSlotMap slots;
+    if (ir_func->GetBlocks().empty()) continue;
 
-    // Create all blocks first to handle forward references in branches
+    auto machine_func = std::make_unique<MachineFunction>(ir_func->GetName());
+    ValueLocMap locs;
+    PhiMap block_phis;
+    EdgeBlockMap edge_blocks_after_pred;
+
     std::unordered_map<const ir::BasicBlock*, MachineBasicBlock*> block_map;
     for (const auto& ir_bb : ir_func->GetBlocks()) {
       block_map[ir_bb.get()] = &machine_func->CreateBlock(ir_bb->GetName());
+      auto phis = CollectPhis(*ir_bb);
+      if (!phis.empty()) {
+        block_phis.emplace(ir_bb.get(), phis);
+        for (const auto* phi : phis) {
+          Operand dst = CreateVReg(*machine_func, GetRegClass(*phi->GetType()));
+          RememberVReg(locs, phi, dst);
+        }
+      }
     }
 
-    // Lower instructions in each block
+    auto* entry_ir = ir_func->GetEntry();
+    if (!entry_ir) {
+      throw std::runtime_error(FormatError("mir", "函数缺少入口块"));
+    }
+    MaterializeArguments(*ir_func, *machine_func, *block_map.at(entry_ir), locs);
+
     for (const auto& ir_bb : ir_func->GetBlocks()) {
       auto& machine_bb = *block_map.at(ir_bb.get());
       for (const auto& inst : ir_bb->GetInstructions()) {
-        LowerInstruction(*inst, *machine_func, machine_bb, slots);
+        if (dynamic_cast<ir::PhiInst*>(inst.get())) {
+          continue;
+        }
+        LowerInstruction(*inst, *machine_func, machine_bb, locs);
       }
     }
+
+    LowerPhiCopies(*ir_func, *machine_func, block_map, block_phis, locs,
+                   edge_blocks_after_pred);
+    ReorderBlocksForLinearScan(*machine_func, *ir_func, block_map, edge_blocks_after_pred);
 
     machine_module->GetFunctions().push_back(std::move(machine_func));
   }

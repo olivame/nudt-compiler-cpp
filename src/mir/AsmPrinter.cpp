@@ -27,26 +27,85 @@ void PrintMovImm(std::ostream& os, PhysReg reg, int imm) {
   }
 }
 
-void PrintStackAccess(std::ostream& os, const char* mnemonic, PhysReg reg,
-                      int offset) {
-  if (offset >= -256 && offset <= 255) {
-    os << "  " << mnemonic << " " << PhysRegName(reg) << ", [x29, #" << offset
-       << "]\n";
-  } else {
-    // Offset out of range for ldur/stur
-    if (offset < 0) {
-      PrintMovImm(os, PhysReg::X16, -offset);
-      os << "  sub x16, x29, x16\n";
+void EmitAddrWithImm(std::ostream& os, PhysReg dst, PhysReg base, int offset) {
+  const char* dst_name = PhysRegName(dst);
+  const char* base_name = PhysRegName(base);
+
+  if (offset == 0) {
+    if (dst != base) {
+      os << "  mov " << dst_name << ", " << base_name << "\n";
+    }
+    return;
+  }
+
+  const bool is_neg = offset < 0;
+  int abs_offset = is_neg ? -offset : offset;
+  const char* op = is_neg ? "sub" : "add";
+  const int hi = abs_offset >> 12;
+  const int lo = abs_offset & 0xFFF;
+
+  bool has_dst = false;
+  if (hi > 0) {
+    os << "  " << op << " " << dst_name << ", " << base_name << ", #" << hi
+       << ", lsl #12\n";
+    has_dst = true;
+  }
+  if (lo > 0) {
+    os << "  " << op << " " << (has_dst ? dst_name : dst_name) << ", "
+       << (has_dst ? dst_name : base_name) << ", #" << lo << "\n";
+    has_dst = true;
+  }
+  if (!has_dst && dst != base) {
+    os << "  mov " << dst_name << ", " << base_name << "\n";
+  }
+}
+
+struct FrameBaseChoice {
+  PhysReg base = PhysReg::X29;
+  int offset = 0;
+  bool use_direct = false;
+};
+
+FrameBaseChoice ChooseFrameBase(const MachineFunction& function, int fp_offset) {
+  FrameBaseChoice choice;
+  choice.base = PhysReg::X29;
+  choice.offset = fp_offset;
+  choice.use_direct = (fp_offset >= -256 && fp_offset <= 255);
+
+  const int sp_offset = function.GetFrameSize() + fp_offset;
+  if (sp_offset >= 0 && sp_offset <= 4095) {
+    return FrameBaseChoice{PhysReg::SP, sp_offset, true};
+  }
+
+  if (sp_offset >= 0 && std::abs(sp_offset) < std::abs(fp_offset)) {
+    return FrameBaseChoice{PhysReg::SP, sp_offset, false};
+  }
+  return choice;
+}
+
+void PrintStackAccess(std::ostream& os, const MachineFunction& function,
+                      const char* mnemonic, PhysReg reg, int fp_offset) {
+  const auto choice = ChooseFrameBase(function, fp_offset);
+  const int access_size = PhysRegName(reg)[0] == 'x' ? 8 : 4;
+  if (choice.use_direct) {
+    if (choice.base == PhysReg::SP) {
+      if (choice.offset >= 0 && choice.offset % access_size == 0) {
+        os << "  " << (mnemonic[0] == 'l' ? "ldr" : "str") << " "
+           << PhysRegName(reg) << ", [sp, #" << choice.offset << "]\n";
+        return;
+      }
     } else {
-      PrintMovImm(os, PhysReg::X16, offset);
-      os << "  add x16, x29, x16\n";
+      os << "  " << mnemonic << " " << PhysRegName(reg) << ", [x29, #"
+         << choice.offset << "]\n";
+      return;
     }
-    
-    if (mnemonic[0] == 'l') { // load
-      os << "  ldr " << PhysRegName(reg) << ", [x16]\n";
-    } else { // store
-      os << "  str " << PhysRegName(reg) << ", [x16]\n";
-    }
+  }
+
+  EmitAddrWithImm(os, PhysReg::X16, choice.base, choice.offset);
+  if (mnemonic[0] == 'l') {
+    os << "  ldr " << PhysRegName(reg) << ", [x16]\n";
+  } else {
+    os << "  str " << PhysRegName(reg) << ", [x16]\n";
   }
 }
 
@@ -58,6 +117,8 @@ const char* CondCodeName(CondCode cc) {
     case CondCode::LE: return "le";
     case CondCode::GT: return "gt";
     case CondCode::GE: return "ge";
+    case CondCode::MI: return "mi";
+    case CondCode::LS: return "ls";
   }
   return "??";
 }
@@ -125,7 +186,8 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
               PrintMovImm(os, ops.at(0).GetReg(), ops.at(1).GetImm());
             }
             break;
-          case Opcode::MovRR: {
+          case Opcode::MovRR:
+          case Opcode::PhiCopy: {
             const char* dst = PhysRegName(ops.at(0).GetReg());
             const char* src = PhysRegName(ops.at(1).GetReg());
             if (dst[0] == 's' && src[0] == 'w') {
@@ -141,33 +203,18 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
           }
           case Opcode::LoadStack: {
             const auto& slot = GetFrameSlot(*function, ops.at(1));
-            PrintStackAccess(os, "ldur", ops.at(0).GetReg(), slot.offset);
+            PrintStackAccess(os, *function, "ldur", ops.at(0).GetReg(), slot.offset);
             break;
           }
           case Opcode::StoreStack: {
             const auto& slot = GetFrameSlot(*function, ops.at(1));
-            PrintStackAccess(os, "stur", ops.at(0).GetReg(), slot.offset);
+            PrintStackAccess(os, *function, "stur", ops.at(0).GetReg(), slot.offset);
             break;
           }
           case Opcode::AddrStack: {
             const auto& slot = GetFrameSlot(*function, ops.at(1));
-            int offset = slot.offset;
-            if (offset >= 0) {
-              if (offset <= 4095) {
-                os << "  add " << PhysRegName(ops.at(0).GetReg()) << ", x29, #" << offset << "\n";
-              } else {
-                PrintMovImm(os, PhysReg::X16, offset);
-                os << "  add " << PhysRegName(ops.at(0).GetReg()) << ", x29, x16\n";
-              }
-            } else {
-              int abs_offset = -offset;
-              if (abs_offset <= 4095) {
-                os << "  sub " << PhysRegName(ops.at(0).GetReg()) << ", x29, #" << abs_offset << "\n";
-              } else {
-                PrintMovImm(os, PhysReg::X16, abs_offset);
-                os << "  sub " << PhysRegName(ops.at(0).GetReg()) << ", x29, x16\n";
-              }
-            }
+            const auto choice = ChooseFrameBase(*function, slot.offset);
+            EmitAddrWithImm(os, ops.at(0).GetReg(), choice.base, choice.offset);
             break;
           }
           case Opcode::LoadGlobal:

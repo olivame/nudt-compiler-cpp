@@ -63,12 +63,14 @@ void LowerPhiBlock(Function& func, BasicBlock& block, Context& ctx) {
 
   std::vector<Instruction*> to_delete;
   EdgeCopyMap edge_copies;
+  std::unordered_map<PhiInst*, AllocaInst*> phi_slots;
 
   for (auto* phi : phis) {
     auto slot_name = phi->GetName().empty() ? ctx.NextTemp() : phi->GetName() + ".slot";
     auto load_name = phi->GetName().empty() ? ctx.NextTemp() : phi->GetName();
     auto* slot =
         entry->InsertFront<AllocaInst>(Type::GetPointerType(phi->GetType()), slot_name);
+    phi_slots.emplace(phi, slot);
     for (size_t i = 0; i < phi->GetNumIncoming(); ++i) {
       edge_copies[phi->GetIncomingBlock(i)].push_back({slot, phi->GetIncomingValue(i)});
     }
@@ -84,8 +86,20 @@ void LowerPhiBlock(Function& func, BasicBlock& block, Context& ctx) {
     std::string edge_name = pred->GetName() + ".to." + block.GetName() + ".phi";
     auto* edge_block = func.CreateBlock(edge_name);
     RedirectEdge(*pred, block, *edge_block);
+    std::vector<std::pair<Value*, AllocaInst*>> resolved_copies;
     for (const auto& copy : copies) {
-      edge_block->Append<StoreInst>(Type::GetVoidType(), copy.incoming, copy.slot);
+      Value* incoming = copy.incoming;
+      if (auto* incoming_phi = dynamic_cast<PhiInst*>(incoming)) {
+        auto it = phi_slots.find(incoming_phi);
+        if (it != phi_slots.end()) {
+          incoming =
+              edge_block->Append<LoadInst>(incoming_phi->GetType(), it->second, ctx.NextTemp());
+        }
+      }
+      resolved_copies.push_back({incoming, copy.slot});
+    }
+    for (const auto& [incoming, slot] : resolved_copies) {
+      edge_block->Append<StoreInst>(Type::GetVoidType(), incoming, slot);
     }
     edge_block->Append<BranchInst>(&block);
     for (auto* phi : phis) {

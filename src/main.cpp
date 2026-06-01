@@ -48,10 +48,10 @@ int main(int argc, char** argv) {
     }
 
     if (opts.emit_asm) {
-      ir::RunLowerPhiToMemory(*module);
       auto machine_module = mir::LowerToMIR(*module);
       for (auto& func : machine_module->GetFunctions()) {
         mir::RunRegAlloc(*func);
+        mir::RunPeephole(*func);
         mir::RunFrameLowering(*func);
       }
       if (need_blank_line) {
