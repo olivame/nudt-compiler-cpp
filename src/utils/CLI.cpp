@@ -15,7 +15,7 @@ CLIOptions ParseCLI(int argc, char** argv) {
   if (argc <= 1) {
     throw std::runtime_error(FormatError(
         "cli",
-        "用法: compiler [--help] [--emit-parse-tree] [--emit-ir] [--emit-asm] <input.sy>"));
+        "用法: compiler [--help] [--emit-parse-tree] [--emit-ir] [--emit-asm] [--disable-ir-opt] <input.sy>"));
   }
 
   for (int i = 1; i < argc; ++i) {
@@ -55,6 +55,11 @@ CLIOptions ParseCLI(int argc, char** argv) {
         explicit_emit = true;
       }
       opt.emit_asm = true;
+      continue;
+    }
+
+    if (std::strcmp(arg, "--disable-ir-opt") == 0) {
+      opt.disable_ir_opt = true;
       continue;
     }
 
