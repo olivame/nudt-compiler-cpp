@@ -375,6 +375,7 @@ class PhiInst : public Instruction {
   PhiInst(std::shared_ptr<Type> ty, std::string name = "");
   void AddIncoming(Value* value, BasicBlock* block);
   void RemoveIncomingBlock(BasicBlock* block);
+  void ReplaceIncomingBlock(BasicBlock* old_block, BasicBlock* new_block);
   size_t GetNumIncoming() const;
   Value* GetIncomingValue(size_t index) const;
   BasicBlock* GetIncomingBlock(size_t index) const;
@@ -429,7 +430,9 @@ class Function : public Value {
   BasicBlock* CreateBlock(const std::string& name);
   BasicBlock* GetEntry();
   const BasicBlock* GetEntry() const;
+  std::vector<std::unique_ptr<BasicBlock>>& GetBlocks();
   const std::vector<std::unique_ptr<BasicBlock>>& GetBlocks() const;
+  void EraseBlock(BasicBlock* block);
   void RebuildCFG();
 
   Argument* AddArgument(std::shared_ptr<Type> ty, std::string name);
@@ -521,6 +524,8 @@ void RunConstProp(Module& module);
 void RunCSE(Module& module);
 void RunDCE(Module& module);
 void RunCFGSimplify(Module& module);
+void RunLocalMemOpt(Module& module);
+void RunLowerPhiToMemory(Module& module);
 void RunDefaultIRPasses(Module& module, bool enable_mem2reg = false);
 
 }  // namespace ir

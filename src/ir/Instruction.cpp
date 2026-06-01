@@ -341,6 +341,21 @@ void PhiInst::RemoveIncomingBlock(BasicBlock* block) {
   ResetOperands(std::move(operands));
 }
 
+void PhiInst::ReplaceIncomingBlock(BasicBlock* old_block, BasicBlock* new_block) {
+  if (!old_block || !new_block || old_block == new_block) {
+    return;
+  }
+  std::vector<Value*> operands;
+  operands.reserve(GetNumOperands());
+  for (size_t i = 0; i < GetNumIncoming(); ++i) {
+    operands.push_back(GetIncomingValue(i));
+    operands.push_back(GetIncomingBlock(i) == old_block
+                           ? static_cast<Value*>(new_block)
+                           : static_cast<Value*>(GetIncomingBlock(i)));
+  }
+  ResetOperands(std::move(operands));
+}
+
 size_t PhiInst::GetNumIncoming() const { return GetNumOperands() / 2; }
 
 Value* PhiInst::GetIncomingValue(size_t index) const {

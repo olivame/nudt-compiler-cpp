@@ -3,6 +3,10 @@
 // - 记录函数属性/元信息（按需要扩展）
 #include "ir/IR.h"
 
+#include <algorithm>
+#include <stdexcept>
+#include <vector>
+
 namespace ir {
 
 Function::Function(std::string name, std::shared_ptr<Type> ret_type)
@@ -23,8 +27,37 @@ BasicBlock* Function::GetEntry() { return entry_; }
 
 const BasicBlock* Function::GetEntry() const { return entry_; }
 
+std::vector<std::unique_ptr<BasicBlock>>& Function::GetBlocks() { return blocks_; }
+
 const std::vector<std::unique_ptr<BasicBlock>>& Function::GetBlocks() const {
   return blocks_;
+}
+
+void Function::EraseBlock(BasicBlock* block) {
+  if (!block) return;
+  auto it = std::find_if(
+      blocks_.begin(), blocks_.end(),
+      [&](const std::unique_ptr<BasicBlock>& item) { return item.get() == block; });
+  if (it == blocks_.end()) {
+    return;
+  }
+  if (entry_ == block) {
+    throw std::runtime_error("Function::EraseBlock 不能删除入口基本块");
+  }
+
+  std::vector<Instruction*> instructions;
+  instructions.reserve(block->GetInstructions().size());
+  for (const auto& inst : block->GetInstructions()) {
+    instructions.push_back(inst.get());
+  }
+  for (auto rit = instructions.rbegin(); rit != instructions.rend(); ++rit) {
+    block->EraseInstruction(*rit);
+  }
+  if (!block->GetUses().empty()) {
+    throw std::runtime_error("Function::EraseBlock 不能删除仍被引用的基本块: " +
+                             block->GetName());
+  }
+  blocks_.erase(it);
 }
 
 void Function::RebuildCFG() {

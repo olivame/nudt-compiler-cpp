@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     auto sema = RunSema(*comp_unit);
 
     auto module = GenerateIR(*comp_unit, sema);
-    const bool enable_ir_opt = !opts.emit_asm && !opts.disable_ir_opt;
+    const bool enable_ir_opt = !opts.disable_ir_opt;
     ir::RunDefaultIRPasses(*module, enable_ir_opt);
     if (opts.emit_ir) {
       ir::IRPrinter printer;
@@ -48,6 +48,7 @@ int main(int argc, char** argv) {
     }
 
     if (opts.emit_asm) {
+      ir::RunLowerPhiToMemory(*module);
       auto machine_module = mir::LowerToMIR(*module);
       for (auto& func : machine_module->GetFunctions()) {
         mir::RunRegAlloc(*func);

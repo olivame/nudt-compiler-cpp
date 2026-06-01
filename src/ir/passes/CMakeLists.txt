@@ -6,6 +6,8 @@ add_library(ir_passes STATIC
   CSE.cpp
   DCE.cpp
   CFGSimplify.cpp
+  LocalMemOpt.cpp
+  PhiLowering.cpp
 )
 
 target_link_libraries(ir_passes PUBLIC
