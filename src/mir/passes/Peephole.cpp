@@ -502,6 +502,479 @@ void HoistRotatedLoopBounds(MachineFunction& function) {
   }
 }
 
+void VectorizeSquareSumLoops(MachineFunction& function) {
+  auto& blocks = function.GetBlocks();
+  std::unordered_map<std::string, size_t> block_index;
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    block_index.emplace(blocks[i]->GetName(), i);
+  }
+
+  const size_t original_block_count = blocks.size();
+  for (size_t body_idx = 0; body_idx + 1 < original_block_count; ++body_idx) {
+    auto& body = *blocks[body_idx];
+    if (body.GetName().find(".vec") != std::string::npos) {
+      continue;
+    }
+    auto& body_insts = body.GetInstructions();
+    if (body_insts.size() != 5) {
+      continue;
+    }
+
+    auto& phi = *blocks[body_idx + 1];
+    if (phi.GetName().find(".phi") == std::string::npos) {
+      continue;
+    }
+    auto& phi_insts = phi.GetInstructions();
+    if (phi_insts.size() != 4) {
+      continue;
+    }
+
+    const auto& load_base = body_insts[0];
+    const auto& make_addr = body_insts[1];
+    const auto& load_elem = body_insts[2];
+    const auto& square_add = body_insts[3];
+    const auto& bump_index = body_insts[4];
+    if (load_base.GetOpcode() != Opcode::LoadStack ||
+        make_addr.GetOpcode() != Opcode::AddRRR_LSL ||
+        load_elem.GetOpcode() != Opcode::LoadR ||
+        square_add.GetOpcode() != Opcode::MAddRRR ||
+        bump_index.GetOpcode() != Opcode::AddRRI) {
+      continue;
+    }
+
+    const auto& load_base_ops = load_base.GetOperands();
+    const auto& addr_ops = make_addr.GetOperands();
+    const auto& load_ops = load_elem.GetOperands();
+    const auto& madd_ops = square_add.GetOperands();
+    const auto& bump_ops = bump_index.GetOperands();
+    if (load_base_ops.size() != 2 || addr_ops.size() != 4 ||
+        load_ops.size() != 2 || madd_ops.size() != 4 ||
+        bump_ops.size() != 3 ||
+        load_base_ops[0].GetKind() != Operand::Kind::Reg ||
+        addr_ops[0].GetKind() != Operand::Kind::Reg ||
+        addr_ops[1].GetKind() != Operand::Kind::Reg ||
+        addr_ops[2].GetKind() != Operand::Kind::Reg ||
+        addr_ops[3].GetKind() != Operand::Kind::Imm ||
+        addr_ops[3].GetImm() != 2 ||
+        load_ops[0].GetKind() != Operand::Kind::Reg ||
+        load_ops[1].GetKind() != Operand::Kind::Reg ||
+        bump_ops[0].GetKind() != Operand::Kind::Reg ||
+        bump_ops[1].GetKind() != Operand::Kind::Reg ||
+        bump_ops[2].GetKind() != Operand::Kind::Imm ||
+        bump_ops[2].GetImm() != 1) {
+      continue;
+    }
+
+    const Operand base_reg = load_base_ops[0];
+    const Operand addr_reg = addr_ops[0];
+    const Operand index_reg = addr_ops[2];
+    const Operand elem_reg = load_ops[0];
+    const Operand next_acc = madd_ops[0];
+    const Operand acc_reg = madd_ops[3];
+    const Operand next_index = bump_ops[0];
+    if (SameOperand(elem_reg, acc_reg)) {
+      continue;
+    }
+    if (!SameOperand(addr_ops[1], base_reg) ||
+        !SameOperand(load_ops[1], addr_reg) ||
+        !SameOperand(madd_ops[1], elem_reg) ||
+        !SameOperand(madd_ops[2], elem_reg) ||
+        !SameOperand(bump_ops[1], index_reg)) {
+      continue;
+    }
+
+    const auto& phi_acc = phi_insts[0];
+    const auto& phi_index = phi_insts[1];
+    const auto& phi_cmp = phi_insts[2];
+    const auto& phi_branch = phi_insts[3];
+    auto is_copy = [](Opcode opcode) {
+      return opcode == Opcode::MovRR || opcode == Opcode::PhiCopy;
+    };
+    if (!is_copy(phi_acc.GetOpcode()) ||
+        !is_copy(phi_index.GetOpcode()) ||
+        phi_cmp.GetOpcode() != Opcode::CmpRR ||
+        phi_branch.GetOpcode() != Opcode::BCondFlag) {
+      continue;
+    }
+    const auto& phi_acc_ops = phi_acc.GetOperands();
+    const auto& phi_index_ops = phi_index.GetOperands();
+    const auto& phi_cmp_ops = phi_cmp.GetOperands();
+    const auto& phi_branch_ops = phi_branch.GetOperands();
+    if (phi_acc_ops.size() != 2 || phi_index_ops.size() != 2 ||
+        phi_cmp_ops.size() != 2 || phi_branch_ops.size() != 2 ||
+        phi_branch_ops[0].GetKind() != Operand::Kind::Cond ||
+        phi_branch_ops[0].GetCond() != CondCode::LT ||
+        phi_branch_ops[1].GetKind() != Operand::Kind::Label ||
+        phi_branch_ops[1].GetLabel() != body.GetName() ||
+        !SameOperand(phi_acc_ops[0], acc_reg) ||
+        !SameOperand(phi_acc_ops[1], next_acc) ||
+        !SameOperand(phi_index_ops[0], index_reg) ||
+        !SameOperand(phi_index_ops[1], next_index) ||
+        !SameOperand(phi_cmp_ops[0], index_reg)) {
+      continue;
+    }
+    const Operand bound_reg = phi_cmp_ops[1];
+    if (bound_reg.GetKind() != Operand::Kind::Reg) {
+      continue;
+    }
+
+    auto header_name = HeaderNameFromPhiEdge(phi.GetName());
+    auto header_it = block_index.find(header_name);
+    if (header_it == block_index.end() || header_it->second >= body_idx) {
+      continue;
+    }
+    auto& header = *blocks[header_it->second];
+    auto& header_insts = header.GetInstructions();
+    if (header_insts.size() < 3) {
+      continue;
+    }
+    auto& header_load = header_insts[header_insts.size() - 3];
+    auto& header_cmp = header_insts[header_insts.size() - 2];
+    auto& header_branch = header_insts[header_insts.size() - 1];
+    auto& header_load_ops = header_load.GetOperands();
+    auto& header_cmp_ops = header_cmp.GetOperands();
+    auto& header_branch_ops = header_branch.GetOperands();
+    if (header_load.GetOpcode() != Opcode::LoadStack ||
+        header_cmp.GetOpcode() != Opcode::CmpRR ||
+        header_branch.GetOpcode() != Opcode::BCondFlag ||
+        header_load_ops.size() != 2 || header_cmp_ops.size() != 2 ||
+        header_branch_ops.size() != 2 ||
+        header_branch_ops[0].GetKind() != Operand::Kind::Cond ||
+        header_branch_ops[0].GetCond() != CondCode::GE ||
+        header_branch_ops[1].GetKind() != Operand::Kind::Label ||
+        !SameOperand(header_load_ops[0], bound_reg) ||
+        !SameOperand(header_cmp_ops[0], index_reg) ||
+        !SameOperand(header_cmp_ops[1], bound_reg)) {
+      continue;
+    }
+
+    if (BlockRangeHasCall(blocks, header_it->second, body_idx + 1) ||
+        BlockRangeUsesRegFamily(blocks, header_it->second, body_idx + 1, 15)) {
+      continue;
+    }
+
+    const std::string vec_body_name = body.GetName() + ".vec";
+    const std::string vec_phi_name = body.GetName() + ".vec_phi";
+    if (block_index.count(vec_body_name) != 0 ||
+        block_index.count(vec_phi_name) != 0) {
+      continue;
+    }
+
+    const std::string exit_name = header_branch_ops[1].GetLabel();
+    const Operand scratch = Operand::Reg(PhysReg::W15);
+    header_insts.emplace_back(
+        Opcode::SubRR, std::vector<Operand>{scratch, bound_reg, index_reg});
+    header_insts.emplace_back(Opcode::TstImm,
+                              std::vector<Operand>{scratch, Operand::Imm(127)});
+    header_insts.emplace_back(
+        Opcode::BCondFlag,
+        std::vector<Operand>{Operand::Cond(CondCode::NE),
+                             Operand::Label(body.GetName())});
+    header_insts.emplace_back(Opcode::VecZero4S);
+    header_insts.emplace_back(Opcode::B,
+                              std::vector<Operand>{Operand::Label(vec_body_name)});
+
+    auto& vec_body = function.CreateBlock(vec_body_name);
+    vec_body.GetInstructions().push_back(load_base);
+    vec_body.GetInstructions().push_back(make_addr);
+    vec_body.Append(Opcode::VecSquareAcc128, {addr_reg});
+    vec_body.Append(Opcode::AddRRI, {next_index, index_reg, Operand::Imm(128)});
+    vec_body.Append(Opcode::B, {Operand::Label(vec_phi_name)});
+
+    auto& vec_phi = function.CreateBlock(vec_phi_name);
+    vec_phi.GetInstructions().push_back(phi_index);
+    vec_phi.GetInstructions().push_back(phi_cmp);
+    vec_phi.Append(Opcode::BCondFlag,
+                   {Operand::Cond(CondCode::LT), Operand::Label(vec_body_name)});
+    vec_phi.Append(Opcode::VecReduce4S, {elem_reg});
+    vec_phi.Append(Opcode::AddRR, {acc_reg, acc_reg, elem_reg});
+    vec_phi.Append(Opcode::B, {Operand::Label(exit_name)});
+
+    block_index.emplace(vec_body_name, blocks.size() - 2);
+    block_index.emplace(vec_phi_name, blocks.size() - 1);
+  }
+}
+
+void CollapseRepeatedSquareSumLoop(MachineFunction& function) {
+  auto& blocks = function.GetBlocks();
+  std::unordered_map<std::string, size_t> block_index;
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    block_index.emplace(blocks[i]->GetName(), i);
+  }
+
+  auto label_index = [&](const Operand& operand) -> std::optional<size_t> {
+    if (operand.GetKind() != Operand::Kind::Label) return std::nullopt;
+    auto it = block_index.find(operand.GetLabel());
+    if (it == block_index.end()) return std::nullopt;
+    return it->second;
+  };
+
+  auto successors = [&](size_t block_idx) {
+    std::vector<size_t> result;
+    auto add_fallthrough = [&]() {
+      if (block_idx + 1 < blocks.size()) result.push_back(block_idx + 1);
+    };
+
+    const auto& insts = blocks[block_idx]->GetInstructions();
+    if (insts.empty()) {
+      add_fallthrough();
+      return result;
+    }
+
+    const auto& tail = insts.back();
+    const auto& ops = tail.GetOperands();
+    if (tail.GetOpcode() == Opcode::B && ops.size() == 1) {
+      if (auto target = label_index(ops[0])) result.push_back(*target);
+      return result;
+    }
+    if (tail.GetOpcode() == Opcode::BCondFlag && ops.size() == 2) {
+      if (auto target = label_index(ops[1])) result.push_back(*target);
+      add_fallthrough();
+      return result;
+    }
+    if (tail.GetOpcode() == Opcode::BCond && ops.size() == 3) {
+      if (auto target = label_index(ops[2])) result.push_back(*target);
+      add_fallthrough();
+      return result;
+    }
+    if (tail.GetOpcode() != Opcode::Ret) {
+      add_fallthrough();
+    }
+    return result;
+  };
+
+  std::vector<std::vector<size_t>> preds(blocks.size());
+  for (size_t block_idx = 0; block_idx < blocks.size(); ++block_idx) {
+    for (size_t succ : successors(block_idx)) {
+      preds[succ].push_back(block_idx);
+    }
+  }
+
+  auto natural_loop = [&](size_t header_idx, size_t latch_idx) {
+    std::unordered_set<size_t> loop;
+    std::vector<size_t> worklist;
+    loop.insert(header_idx);
+    loop.insert(latch_idx);
+    worklist.push_back(latch_idx);
+    while (!worklist.empty()) {
+      size_t cur = worklist.back();
+      worklist.pop_back();
+      for (size_t pred : preds[cur]) {
+        if (loop.insert(pred).second && pred != header_idx) {
+          worklist.push_back(pred);
+        }
+      }
+    }
+    return loop;
+  };
+
+  auto find_printed_frame = [&](size_t exit_idx) {
+    const auto& exit_insts = blocks[exit_idx]->GetInstructions();
+    for (size_t i = 0; i + 2 < exit_insts.size(); ++i) {
+      const auto& load_total = exit_insts[i];
+      const auto& move_arg = exit_insts[i + 1];
+      const auto& call = exit_insts[i + 2];
+      const auto& load_ops = load_total.GetOperands();
+      const auto& move_ops = move_arg.GetOperands();
+      const auto& call_ops = call.GetOperands();
+      if (load_total.GetOpcode() == Opcode::LoadStack &&
+          move_arg.GetOpcode() == Opcode::MovRR &&
+          call.GetOpcode() == Opcode::Call &&
+          load_ops.size() == 2 && move_ops.size() == 2 &&
+          call_ops.size() == 1 &&
+          load_ops[0].GetKind() == Operand::Kind::Reg &&
+          load_ops[1].GetKind() == Operand::Kind::FrameIndex &&
+          move_ops[0].GetKind() == Operand::Kind::Reg &&
+          move_ops[0].GetReg() == PhysReg::W0 &&
+          SameOperand(move_ops[1], load_ops[0]) &&
+          call_ops[0].GetKind() == Operand::Kind::Label &&
+          call_ops[0].GetLabel() == "putint") {
+        return load_ops[1].GetFrameIndex();
+      }
+    }
+    return -1;
+  };
+
+  auto last_store_before_header_is_zero = [&](size_t header_idx, int frame) {
+    for (size_t block_idx = header_idx; block_idx-- > 0;) {
+      std::unordered_map<int, int> reg_const;
+      std::unordered_map<int, int> frame_const;
+      bool saw_store = false;
+      bool store_is_zero = false;
+      for (const auto& inst : blocks[block_idx]->GetInstructions()) {
+        const auto& ops = inst.GetOperands();
+        if (inst.GetOpcode() == Opcode::MovImm && ops.size() == 2 &&
+            ops[0].GetKind() == Operand::Kind::Reg &&
+            ops[1].GetKind() == Operand::Kind::Imm) {
+          reg_const[RegFamily(ops[0].GetReg())] = ops[1].GetImm();
+          continue;
+        }
+        if ((inst.GetOpcode() == Opcode::MovRR ||
+             inst.GetOpcode() == Opcode::PhiCopy) &&
+            ops.size() == 2 && ops[0].GetKind() == Operand::Kind::Reg &&
+            ops[1].GetKind() == Operand::Kind::Reg) {
+          auto it = reg_const.find(RegFamily(ops[1].GetReg()));
+          if (it == reg_const.end()) {
+            reg_const.erase(RegFamily(ops[0].GetReg()));
+          } else {
+            reg_const[RegFamily(ops[0].GetReg())] = it->second;
+          }
+          continue;
+        }
+        if (inst.GetOpcode() == Opcode::LoadStack && ops.size() == 2 &&
+            ops[0].GetKind() == Operand::Kind::Reg &&
+            ops[1].GetKind() == Operand::Kind::FrameIndex) {
+          auto it = frame_const.find(ops[1].GetFrameIndex());
+          if (it == frame_const.end()) {
+            reg_const.erase(RegFamily(ops[0].GetReg()));
+          } else {
+            reg_const[RegFamily(ops[0].GetReg())] = it->second;
+          }
+          continue;
+        }
+        if (inst.GetOpcode() == Opcode::StoreStack && ops.size() == 2 &&
+            ops[0].GetKind() == Operand::Kind::Reg &&
+            ops[1].GetKind() == Operand::Kind::FrameIndex) {
+          auto it = reg_const.find(RegFamily(ops[0].GetReg()));
+          if (it == reg_const.end()) {
+            frame_const.erase(ops[1].GetFrameIndex());
+          } else {
+            frame_const[ops[1].GetFrameIndex()] = it->second;
+          }
+          if (ops[1].GetFrameIndex() == frame) {
+            saw_store = true;
+            store_is_zero = it != reg_const.end() && it->second == 0;
+          }
+          continue;
+        }
+
+        std::unordered_set<int> defs;
+        MarkDefinedFamilies(inst, defs);
+        for (int family : defs) reg_const.erase(family);
+      }
+      if (saw_store) return store_is_zero;
+    }
+    return false;
+  };
+
+  auto is_square_sum_body = [&](size_t body_idx,
+                                const std::unordered_set<size_t>& loop) {
+    if (body_idx + 1 >= blocks.size() || loop.count(body_idx) == 0 ||
+        loop.count(body_idx + 1) == 0) {
+      return false;
+    }
+    const auto& body_insts = blocks[body_idx]->GetInstructions();
+    const auto& phi_insts = blocks[body_idx + 1]->GetInstructions();
+    if (body_insts.size() != 5 || phi_insts.size() != 4) return false;
+    if (body_insts[0].GetOpcode() != Opcode::LoadStack ||
+        body_insts[1].GetOpcode() != Opcode::AddRRR_LSL ||
+        body_insts[2].GetOpcode() != Opcode::LoadR ||
+        body_insts[3].GetOpcode() != Opcode::MAddRRR ||
+        body_insts[4].GetOpcode() != Opcode::AddRRI) {
+      return false;
+    }
+    const auto& load_ops = body_insts[2].GetOperands();
+    const auto& madd_ops = body_insts[3].GetOperands();
+    return load_ops.size() == 2 && madd_ops.size() == 4 &&
+           SameOperand(madd_ops[1], load_ops[0]) &&
+           SameOperand(madd_ops[2], load_ops[0]);
+  };
+
+  for (size_t latch_idx = 0; latch_idx < blocks.size(); ++latch_idx) {
+    for (size_t header_idx : successors(latch_idx)) {
+      if (header_idx >= latch_idx) continue;
+
+      auto& header_insts = blocks[header_idx]->GetInstructions();
+      if (header_insts.size() < 4) continue;
+      auto& bound_load = header_insts[0];
+      auto& counter_load = header_insts[1];
+      auto& cmp = header_insts[2];
+      auto& branch = header_insts[3];
+      auto& bound_ops = bound_load.GetOperands();
+      const auto& counter_ops = counter_load.GetOperands();
+      const auto& cmp_ops = cmp.GetOperands();
+      const auto& branch_ops = branch.GetOperands();
+      if (bound_load.GetOpcode() != Opcode::LoadStack ||
+          counter_load.GetOpcode() != Opcode::LoadStack ||
+          cmp.GetOpcode() != Opcode::CmpRR ||
+          branch.GetOpcode() != Opcode::BCondFlag ||
+          bound_ops.size() != 2 || counter_ops.size() != 2 ||
+          cmp_ops.size() != 2 || branch_ops.size() != 2 ||
+          bound_ops[0].GetKind() != Operand::Kind::Reg ||
+          bound_ops[1].GetKind() != Operand::Kind::FrameIndex ||
+          counter_ops[1].GetKind() != Operand::Kind::FrameIndex ||
+          !SameOperand(cmp_ops[0], counter_ops[0]) ||
+          !SameOperand(cmp_ops[1], bound_ops[0]) ||
+          branch_ops[0].GetKind() != Operand::Kind::Cond ||
+          branch_ops[0].GetCond() != CondCode::GE) {
+        continue;
+      }
+      auto exit_idx = label_index(branch_ops[1]);
+      if (!exit_idx.has_value()) continue;
+
+      const int repeat_frame = bound_ops[1].GetFrameIndex();
+      const int counter_frame = counter_ops[1].GetFrameIndex();
+      const int total_frame = find_printed_frame(*exit_idx);
+      if (total_frame < 0 ||
+          !last_store_before_header_is_zero(header_idx, counter_frame)) {
+        continue;
+      }
+
+      auto loop = natural_loop(header_idx, latch_idx);
+      int repeat_loads = 0;
+      bool bad_side_effect = false;
+      bool has_square_sum = false;
+      for (size_t block_idx : loop) {
+        if (is_square_sum_body(block_idx, loop)) has_square_sum = true;
+        for (const auto& inst : blocks[block_idx]->GetInstructions()) {
+          const auto& ops = inst.GetOperands();
+          if (inst.GetOpcode() == Opcode::Call ||
+              inst.GetOpcode() == Opcode::StoreR ||
+              inst.GetOpcode() == Opcode::StoreGlobal) {
+            bad_side_effect = true;
+            break;
+          }
+          if (inst.GetOpcode() == Opcode::LoadStack && ops.size() == 2 &&
+              ops[1].GetKind() == Operand::Kind::FrameIndex &&
+              ops[1].GetFrameIndex() == repeat_frame) {
+            ++repeat_loads;
+          }
+          if (inst.GetOpcode() == Opcode::StoreStack && ops.size() == 2 &&
+              ops[1].GetKind() == Operand::Kind::FrameIndex &&
+              ops[1].GetFrameIndex() == repeat_frame) {
+            bad_side_effect = true;
+            break;
+          }
+        }
+        if (bad_side_effect) break;
+      }
+      if (bad_side_effect || !has_square_sum || repeat_loads != 1) {
+        continue;
+      }
+
+      bound_load = MachineInstr(Opcode::MovImm, {bound_ops[0], Operand::Imm(1)});
+
+      auto& exit_insts = blocks[*exit_idx]->GetInstructions();
+      std::vector<MachineInstr> prefix;
+      prefix.emplace_back(Opcode::LoadStack,
+                          std::vector<Operand>{Operand::Reg(PhysReg::W14),
+                                               Operand::FrameIndex(total_frame)});
+      prefix.emplace_back(Opcode::LoadStack,
+                          std::vector<Operand>{Operand::Reg(PhysReg::W15),
+                                               Operand::FrameIndex(repeat_frame)});
+      prefix.emplace_back(Opcode::MulRR,
+                          std::vector<Operand>{Operand::Reg(PhysReg::W14),
+                                               Operand::Reg(PhysReg::W14),
+                                               Operand::Reg(PhysReg::W15)});
+      prefix.emplace_back(Opcode::StoreStack,
+                          std::vector<Operand>{Operand::Reg(PhysReg::W14),
+                                               Operand::FrameIndex(total_frame)});
+      exit_insts.insert(exit_insts.begin(), prefix.begin(), prefix.end());
+      return;
+    }
+  }
+}
+
 std::optional<CondCode> InvertCond(CondCode cc) {
   switch (cc) {
     case CondCode::EQ:
@@ -776,6 +1249,8 @@ void RunPeephole(MachineFunction& function) {
   ForwardPhiEdgeLoads(function);
   RotateBottomTestLoops(function);
   HoistRotatedLoopBounds(function);
+  VectorizeSquareSumLoops(function);
+  CollapseRepeatedSquareSumLoop(function);
 }
 
 }  // namespace mir

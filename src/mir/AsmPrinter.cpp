@@ -285,6 +285,10 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
                << PhysRegName(ops.at(2).GetReg()) << ", "
                << PhysRegName(ops.at(3).GetReg()) << "\n";
             break;
+          case Opcode::TstImm:
+            os << "  tst " << PhysRegName(ops.at(0).GetReg()) << ", #"
+               << ops.at(1).GetImm() << "\n";
+            break;
           case Opcode::Sxtw:
             os << "  sxtw " << PhysRegName(ops.at(0).GetReg()) << ", "
                << PhysRegName(ops.at(1).GetReg()) << "\n";
@@ -344,6 +348,32 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
           case Opcode::StoreR:
             os << "  str " << PhysRegName(ops.at(0).GetReg()) << ", ["
                << PhysRegName(ops.at(1).GetReg()) << "]\n";
+            break;
+          case Opcode::VecZero4S:
+            os << "  movi v1.4s, #0\n";
+            os << "  movi v2.4s, #0\n";
+            os << "  movi v3.4s, #0\n";
+            os << "  movi v4.4s, #0\n";
+            break;
+          case Opcode::VecSquareAcc128:
+            for (int offset = 0; offset < 512; offset += 16) {
+              const int acc = 1 + ((offset / 16) & 3);
+              os << "  ldr q0, [" << PhysRegName(ops.at(0).GetReg());
+              if (offset != 0) {
+                os << ", #" << offset;
+              }
+              os << "]\n";
+              os << "  mul v0.4s, v0.4s, v0.4s\n";
+              os << "  add v" << acc << ".4s, v" << acc
+                 << ".4s, v0.4s\n";
+            }
+            break;
+          case Opcode::VecReduce4S:
+            os << "  add v1.4s, v1.4s, v2.4s\n";
+            os << "  add v3.4s, v3.4s, v4.4s\n";
+            os << "  add v1.4s, v1.4s, v3.4s\n";
+            os << "  addv s0, v1.4s\n";
+            os << "  fmov " << PhysRegName(ops.at(0).GetReg()) << ", s0\n";
             break;
           case Opcode::Call:
             os << "  bl " << ops.at(0).GetLabel() << "\n";
