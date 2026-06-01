@@ -389,6 +389,7 @@ class BasicBlock : public Value {
   Function* GetParent() const;
   void SetParent(Function* parent);
   bool HasTerminator() const;
+  std::vector<std::unique_ptr<Instruction>>& GetInstructions();
   const std::vector<std::unique_ptr<Instruction>>& GetInstructions() const;
   const std::vector<BasicBlock*>& GetPredecessors() const;
   const std::vector<BasicBlock*>& GetSuccessors() const;
@@ -525,6 +526,9 @@ void RunCSE(Module& module);
 void RunDCE(Module& module);
 void RunCFGSimplify(Module& module);
 void RunLocalMemOpt(Module& module);
+void RunSimpleInline(Module& module);
+void RunGEPSplit(Module& module);
+void RunLICM(Module& module);
 void RunLowerPhiToMemory(Module& module);
 void RunDefaultIRPasses(Module& module, bool enable_mem2reg = false);
 

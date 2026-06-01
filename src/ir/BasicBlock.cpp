@@ -31,6 +31,10 @@ Instruction* BasicBlock::GetTerminator() const {
 }
 
 // 按插入顺序返回块内指令序列。
+std::vector<std::unique_ptr<Instruction>>& BasicBlock::GetInstructions() {
+  return instructions_;
+}
+
 const std::vector<std::unique_ptr<Instruction>>& BasicBlock::GetInstructions()
     const {
   return instructions_;

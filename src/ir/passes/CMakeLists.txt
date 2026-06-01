@@ -7,6 +7,9 @@ add_library(ir_passes STATIC
   DCE.cpp
   CFGSimplify.cpp
   LocalMemOpt.cpp
+  SimpleInline.cpp
+  GEPSplit.cpp
+  LICM.cpp
   PhiLowering.cpp
 )
 

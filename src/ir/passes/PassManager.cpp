@@ -37,8 +37,12 @@ void RunDefaultIRPasses(Module& module, bool enable_mem2reg) {
     RunMem2Reg(module);
     RunConstFold(module);
     RunCFGSimplify(module);
+    RunSimpleInline(module);
+    RunGEPSplit(module);
     RunConstProp(module);
     RunConstFold(module);
+    RunCSE(module);
+    RunLICM(module);
     RunLocalMemOpt(module);
     RunCSE(module);
     RunDCE(module);

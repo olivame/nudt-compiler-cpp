@@ -34,6 +34,7 @@ bool IsCSECandidate(const Instruction& inst) {
     case Opcode::Zext:
     case Opcode::SIToFP:
     case Opcode::FPToSI:
+    case Opcode::GEP:
       return true;
     default:
       return false;
@@ -103,6 +104,15 @@ std::string KeyForInstruction(const Instruction& inst) {
   if (auto* conv = dynamic_cast<const FPToSIInst*>(&inst)) {
     return "fptosi:" +
            std::to_string(reinterpret_cast<std::uintptr_t>(conv->GetOperand(0)));
+  }
+
+  if (auto* gep = dynamic_cast<const GEPInst*>(&inst)) {
+    std::string key =
+        "gep:" + std::to_string(reinterpret_cast<std::uintptr_t>(gep->GetPtr()));
+    for (auto* index : gep->GetIndices()) {
+      key += ":" + std::to_string(reinterpret_cast<std::uintptr_t>(index));
+    }
+    return key;
   }
 
   return {};
