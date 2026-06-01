@@ -8,6 +8,7 @@ struct CLIOptions {
   bool emit_parse_tree = false;
   bool emit_ir = true;
   bool emit_asm = false;
+  bool disable_ir_opt = false;
   bool show_help = false;
 };
 

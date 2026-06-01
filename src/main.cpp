@@ -36,7 +36,8 @@ int main(int argc, char** argv) {
     auto sema = RunSema(*comp_unit);
 
     auto module = GenerateIR(*comp_unit, sema);
-    ir::RunDefaultIRPasses(*module, !opts.emit_asm);
+    const bool enable_ir_opt = !opts.emit_asm && !opts.disable_ir_opt;
+    ir::RunDefaultIRPasses(*module, enable_ir_opt);
     if (opts.emit_ir) {
       ir::IRPrinter printer;
       if (need_blank_line) {
