@@ -108,6 +108,8 @@ PhysReg SlotToReg(int slot, RegClass reg_class) {
     case 3: return reg_class == RegClass::GPR64 ? PhysReg::X13 : PhysReg::W13;
     case 4: return reg_class == RegClass::GPR64 ? PhysReg::X19 : PhysReg::W19;
     case 5: return reg_class == RegClass::GPR64 ? PhysReg::X20 : PhysReg::W20;
+    case 6: return reg_class == RegClass::GPR64 ? PhysReg::X21 : PhysReg::W21;
+    case 7: return reg_class == RegClass::GPR64 ? PhysReg::X22 : PhysReg::W22;
     default:
       throw std::runtime_error(FormatError("mir", "非法寄存器槽编号"));
   }
@@ -115,7 +117,7 @@ PhysReg SlotToReg(int slot, RegClass reg_class) {
 
 std::vector<int> AllSlotsForClass(RegClass reg_class) {
   if (reg_class == RegClass::FPR32) return {100, 101, 102, 103};
-  return {0, 1, 2, 3, 4, 5};
+  return {0, 1, 2, 3, 4, 5, 6, 7};
 }
 
 PhysReg FPRSlotToReg(int slot) {
@@ -143,9 +145,9 @@ std::vector<int> AllowedSlotsForInterval(const Interval& interval) {
     return {100, 101, 102, 103};
   }
   if (interval.crosses_call) {
-    return {4, 5};
+    return {4, 5, 6, 7};
   }
-  return {0, 1, 2, 3};
+  return {0, 1, 2, 3, 4, 5, 6, 7};
 }
 
 std::vector<int> GetUseIndices(Opcode opcode) {
@@ -159,6 +161,7 @@ std::vector<int> GetUseIndices(Opcode opcode) {
     case Opcode::AddRRR_LSL: return {1, 2};
     case Opcode::SubRR: return {1, 2};
     case Opcode::MulRR: return {1, 2};
+    case Opcode::MAddRRR: return {1, 2, 3};
     case Opcode::AsrRRI: return {1};
     case Opcode::AndRRI: return {1};
     case Opcode::SDivRR: return {1, 2};
@@ -194,6 +197,7 @@ std::vector<int> GetDefIndices(Opcode opcode) {
     case Opcode::AddRRR_LSL:
     case Opcode::SubRR:
     case Opcode::MulRR:
+    case Opcode::MAddRRR:
     case Opcode::AsrRRI:
     case Opcode::AndRRI:
     case Opcode::SDivRR:
@@ -362,6 +366,9 @@ std::vector<Interval> BuildIntervals(const MachineFunction& function) {
       } else if (inst.GetOpcode() == Opcode::BCond &&
                  inst.GetOperands().size() >= 3) {
         scan_target(inst.GetOperands()[2]);
+      } else if (inst.GetOpcode() == Opcode::BCondFlag &&
+                 inst.GetOperands().size() >= 2) {
+        scan_target(inst.GetOperands()[1]);
       }
     }
   }

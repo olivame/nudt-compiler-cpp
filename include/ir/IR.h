@@ -519,6 +519,40 @@ class DominatorTree {
   std::unordered_map<const BasicBlock*, std::vector<BasicBlock*>> frontier_;
 };
 
+class LoopInfo {
+ public:
+  class Loop {
+   public:
+    BasicBlock* GetHeader() const { return header_; }
+    BasicBlock* GetLatch() const { return latch_; }
+    BasicBlock* GetPreheader() const { return preheader_; }
+    const std::unordered_set<BasicBlock*>& GetBlocks() const { return blocks_; }
+    const std::vector<BasicBlock*>& GetExits() const { return exits_; }
+
+   private:
+    friend class LoopInfo;
+    BasicBlock* header_ = nullptr;
+    BasicBlock* latch_ = nullptr;
+    BasicBlock* preheader_ = nullptr;
+    std::unordered_set<BasicBlock*> blocks_;
+    std::vector<BasicBlock*> exits_;
+  };
+
+  explicit LoopInfo(Function& func);
+  void Rebuild();
+  const std::vector<Loop>& GetLoops() const { return loops_; }
+
+ private:
+  void AddLoopBlock(BasicBlock* block, Loop& loop,
+                    std::vector<BasicBlock*>& worklist) const;
+  Loop BuildNaturalLoop(BasicBlock* header, BasicBlock* latch) const;
+  void SelectPreheader(Loop& loop) const;
+  void CollectExits(Loop& loop) const;
+
+  Function& func_;
+  std::vector<Loop> loops_;
+};
+
 void RunMem2Reg(Module& module);
 void RunConstFold(Module& module);
 void RunConstProp(Module& module);

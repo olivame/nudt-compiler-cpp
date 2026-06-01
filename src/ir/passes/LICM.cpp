@@ -1,19 +1,10 @@
 #include "ir/IR.h"
 
 #include <algorithm>
-#include <unordered_set>
-#include <utility>
-#include <vector>
+#include <memory>
 
 namespace ir {
 namespace {
-
-struct NaturalLoop {
-  BasicBlock* header = nullptr;
-  BasicBlock* latch = nullptr;
-  BasicBlock* preheader = nullptr;
-  std::unordered_set<BasicBlock*> blocks;
-};
 
 bool IsSafeDivOrMod(const Instruction& inst) {
   if (inst.GetOpcode() != Opcode::Div && inst.GetOpcode() != Opcode::Mod) {
@@ -72,12 +63,14 @@ bool IsHoistableInstruction(const Instruction& inst) {
   }
 }
 
-bool IsDefinedInLoop(Value* value, const NaturalLoop& loop) {
+bool IsDefinedInLoop(Value* value, const LoopInfo::Loop& loop) {
   auto* inst = dynamic_cast<Instruction*>(value);
-  return inst && inst->GetParent() && loop.blocks.count(inst->GetParent()) != 0U;
+  return inst && inst->GetParent() &&
+         loop.GetBlocks().count(inst->GetParent()) != 0U;
 }
 
-bool HasLoopInvariantOperands(const Instruction& inst, const NaturalLoop& loop) {
+bool HasLoopInvariantOperands(const Instruction& inst,
+                              const LoopInfo::Loop& loop) {
   for (size_t i = 0; i < inst.GetNumOperands(); ++i) {
     if (IsDefinedInLoop(inst.GetOperand(i), loop)) {
       return false;
@@ -86,95 +79,10 @@ bool HasLoopInvariantOperands(const Instruction& inst, const NaturalLoop& loop) 
   return true;
 }
 
-void AddLoopBlock(BasicBlock* block, NaturalLoop& loop,
-                  std::vector<BasicBlock*>& worklist) {
-  if (block && loop.blocks.insert(block).second) {
-    worklist.push_back(block);
-  }
-}
-
-NaturalLoop BuildNaturalLoop(BasicBlock* header, BasicBlock* latch) {
-  NaturalLoop loop;
-  loop.header = header;
-  loop.latch = latch;
-  loop.blocks.insert(header);
-
-  std::vector<BasicBlock*> worklist;
-  AddLoopBlock(latch, loop, worklist);
-  while (!worklist.empty()) {
-    auto* block = worklist.back();
-    worklist.pop_back();
-    for (auto* pred : block->GetPredecessors()) {
-      if (pred != header) {
-        AddLoopBlock(pred, loop, worklist);
-      }
-    }
-  }
-  return loop;
-}
-
-bool SelectPreheader(NaturalLoop& loop) {
-  std::vector<BasicBlock*> outside_preds;
-  for (auto* pred : loop.header->GetPredecessors()) {
-    if (loop.blocks.count(pred) == 0U) {
-      outside_preds.push_back(pred);
-    }
-  }
-  if (outside_preds.size() != 1) {
-    return false;
-  }
-
-  auto* preheader = outside_preds.front();
-  auto* br = dynamic_cast<BranchInst*>(preheader->GetTerminator());
-  if (!br || br->GetDest() != loop.header) {
-    return false;
-  }
-
-  loop.preheader = preheader;
-  return true;
-}
-
-std::vector<NaturalLoop> FindNaturalLoops(Function& func) {
-  func.RebuildCFG();
-  DominatorTree dom_tree(func);
-  dom_tree.Rebuild();
-
-  std::vector<NaturalLoop> loops;
-  std::vector<std::pair<BasicBlock*, BasicBlock*>> seen_edges;
-  for (const auto& block_ptr : func.GetBlocks()) {
-    auto* latch = block_ptr.get();
-    if (!latch) {
-      continue;
-    }
-    for (auto* succ : latch->GetSuccessors()) {
-      if (!succ || !dom_tree.Dominates(succ, latch)) {
-        continue;
-      }
-      auto edge = std::make_pair(succ, latch);
-      if (std::find(seen_edges.begin(), seen_edges.end(), edge) !=
-          seen_edges.end()) {
-        continue;
-      }
-      seen_edges.push_back(edge);
-
-      auto loop = BuildNaturalLoop(succ, latch);
-      if (SelectPreheader(loop)) {
-        loops.push_back(std::move(loop));
-      }
-    }
-  }
-
-  std::sort(loops.begin(), loops.end(),
-            [](const NaturalLoop& lhs, const NaturalLoop& rhs) {
-              return lhs.blocks.size() < rhs.blocks.size();
-            });
-  return loops;
-}
-
-Instruction* FindHoistCandidate(Function& func, const NaturalLoop& loop) {
+Instruction* FindHoistCandidate(Function& func, const LoopInfo::Loop& loop) {
   for (const auto& block_ptr : func.GetBlocks()) {
     auto* block = block_ptr.get();
-    if (!block || loop.blocks.count(block) == 0U) {
+    if (!block || loop.GetBlocks().count(block) == 0U) {
       continue;
     }
     for (const auto& inst : block->GetInstructions()) {
@@ -216,10 +124,15 @@ bool MoveToPreheader(Instruction* inst, BasicBlock* preheader) {
   return true;
 }
 
-bool HoistLoop(Function& func, const NaturalLoop& loop) {
+bool HoistLoop(Function& func, const LoopInfo::Loop& loop) {
+  auto* preheader = loop.GetPreheader();
+  if (!preheader) {
+    return false;
+  }
+
   bool changed = false;
   while (auto* inst = FindHoistCandidate(func, loop)) {
-    if (!MoveToPreheader(inst, loop.preheader)) {
+    if (!MoveToPreheader(inst, preheader)) {
       break;
     }
     changed = true;
@@ -232,8 +145,9 @@ bool RunOnFunction(Function& func) {
   bool local_changed = true;
   while (local_changed) {
     local_changed = false;
-    auto loops = FindNaturalLoops(func);
-    for (const auto& loop : loops) {
+    LoopInfo loop_info(func);
+    loop_info.Rebuild();
+    for (const auto& loop : loop_info.GetLoops()) {
       if (HoistLoop(func, loop)) {
         local_changed = true;
         changed = true;

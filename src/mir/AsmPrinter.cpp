@@ -258,6 +258,12 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
                << PhysRegName(ops.at(1).GetReg()) << ", "
                << PhysRegName(ops.at(2).GetReg()) << "\n";
             break;
+          case Opcode::MAddRRR:
+            os << "  madd " << PhysRegName(ops.at(0).GetReg()) << ", "
+               << PhysRegName(ops.at(1).GetReg()) << ", "
+               << PhysRegName(ops.at(2).GetReg()) << ", "
+               << PhysRegName(ops.at(3).GetReg()) << "\n";
+            break;
           case Opcode::AsrRRI:
             os << "  asr " << PhysRegName(ops.at(0).GetReg()) << ", "
                << PhysRegName(ops.at(1).GetReg()) << ", #"
@@ -348,6 +354,9 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
           case Opcode::BCond:
             os << "  cmp " << PhysRegName(ops.at(1).GetReg()) << ", #0\n";
             os << "  b." << CondCodeName(ops.at(0).GetCond()) << " .L" << function->GetName() << "_" << ops.at(2).GetLabel() << "\n";
+            break;
+          case Opcode::BCondFlag:
+            os << "  b." << CondCodeName(ops.at(0).GetCond()) << " .L" << function->GetName() << "_" << ops.at(1).GetLabel() << "\n";
             break;
           case Opcode::Ret:
             os << "  ret\n";

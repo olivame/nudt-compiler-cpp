@@ -234,6 +234,36 @@ int Log2Int(int value) {
   return shift;
 }
 
+CondCode CondCodeForCmp(ir::CmpOp ir_cc, bool is_float_cmp) {
+  switch (ir_cc) {
+    case ir::CmpOp::Eq:
+      return CondCode::EQ;
+    case ir::CmpOp::Ne:
+      return CondCode::NE;
+    case ir::CmpOp::Lt:
+      return is_float_cmp ? CondCode::MI : CondCode::LT;
+    case ir::CmpOp::Le:
+      return is_float_cmp ? CondCode::LS : CondCode::LE;
+    case ir::CmpOp::Gt:
+      return CondCode::GT;
+    case ir::CmpOp::Ge:
+      return CondCode::GE;
+  }
+  return CondCode::EQ;
+}
+
+bool IsOnlyUsedByLocalCondBranch(const ir::Instruction& inst) {
+  if (inst.GetUses().empty()) return false;
+  for (const auto& use : inst.GetUses()) {
+    auto* user_inst = dynamic_cast<ir::Instruction*>(use.GetUser());
+    if (!user_inst || user_inst->GetOpcode() != ir::Opcode::CondBr ||
+        user_inst->GetParent() != inst.GetParent()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void LowerSignedDivPow2(MachineFunction& function, MachineBasicBlock& block,
                         const Operand& dst, const Operand& lhs, int divisor) {
   const int shift = Log2Int(divisor);
@@ -526,6 +556,10 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     }
     case ir::Opcode::Cmp:
     case ir::Opcode::FCmp: {
+      if (IsOnlyUsedByLocalCondBranch(inst)) {
+        return;
+      }
+
       ir::CmpOp ir_cc;
       Operand lhs = Operand::Reg(PhysReg::WZR);
       Operand rhs = Operand::Reg(PhysReg::WZR);
@@ -544,18 +578,9 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
         ir_cc = cmp.GetCmpOp();
       }
 
-      CondCode cc = CondCode::EQ;
-      switch (ir_cc) {
-        case ir::CmpOp::Eq: cc = CondCode::EQ; break;
-        case ir::CmpOp::Ne: cc = CondCode::NE; break;
-        case ir::CmpOp::Lt: cc = is_float_cmp ? CondCode::MI : CondCode::LT; break;
-        case ir::CmpOp::Le: cc = is_float_cmp ? CondCode::LS : CondCode::LE; break;
-        case ir::CmpOp::Gt: cc = CondCode::GT; break;
-        case ir::CmpOp::Ge: cc = CondCode::GE; break;
-      }
-
       Operand dst = CreateVReg(function, RegClass::GPR32);
-      block.Append(Opcode::CSet, {dst, Operand::Cond(cc)});
+      block.Append(Opcode::CSet,
+                   {dst, Operand::Cond(CondCodeForCmp(ir_cc, is_float_cmp))});
       BindValueLocation(inst, dst, function, block, locs);
       return;
     }
@@ -586,6 +611,33 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     }
     case ir::Opcode::CondBr: {
       auto& cbr = static_cast<const ir::CondBranchInst&>(inst);
+      if (auto* cmp = dynamic_cast<ir::CmpInst*>(cbr.GetCond())) {
+        if (cmp->GetParent() == inst.GetParent() &&
+            IsOnlyUsedByLocalCondBranch(*cmp)) {
+          Operand lhs = MaterializeValue(cmp->GetLhs(), function, locs, block);
+          Operand rhs = MaterializeValue(cmp->GetRhs(), function, locs, block);
+          block.Append(Opcode::CmpRR, {lhs, rhs});
+          block.Append(Opcode::BCondFlag,
+                       {Operand::Cond(CondCodeForCmp(cmp->GetCmpOp(), false)),
+                        Operand::Label(cbr.GetTrueBlock()->GetName())});
+          block.Append(Opcode::B, {Operand::Label(cbr.GetFalseBlock()->GetName())});
+          return;
+        }
+      }
+      if (auto* cmp = dynamic_cast<ir::FCmpInst*>(cbr.GetCond())) {
+        if (cmp->GetParent() == inst.GetParent() &&
+            IsOnlyUsedByLocalCondBranch(*cmp)) {
+          Operand lhs = MaterializeValue(cmp->GetLhs(), function, locs, block);
+          Operand rhs = MaterializeValue(cmp->GetRhs(), function, locs, block);
+          block.Append(Opcode::FCmp, {lhs, rhs});
+          block.Append(Opcode::BCondFlag,
+                       {Operand::Cond(CondCodeForCmp(cmp->GetCmpOp(), true)),
+                        Operand::Label(cbr.GetTrueBlock()->GetName())});
+          block.Append(Opcode::B, {Operand::Label(cbr.GetFalseBlock()->GetName())});
+          return;
+        }
+      }
+
       Operand cond = MaterializeValue(cbr.GetCond(), function, locs, block);
       block.Append(Opcode::BCond,
                    {Operand::Cond(CondCode::NE), cond,
@@ -665,6 +717,12 @@ void RedirectMachineEdge(MachineBasicBlock& pred, const std::string& old_succ,
       ops[2] = Operand::Label(new_succ);
       return;
     }
+    if (inst.GetOpcode() == Opcode::BCondFlag && ops.size() >= 2 &&
+        ops[1].GetKind() == Operand::Kind::Label &&
+        ops[1].GetLabel() == old_succ) {
+      ops[1] = Operand::Label(new_succ);
+      return;
+    }
   }
   throw std::runtime_error(FormatError("mir", "MIR 边重定向失败"));
 }
@@ -692,6 +750,7 @@ void LowerPhiCopies(const ir::Function& ir_func, MachineFunction& machine_func,
       struct PendingPhiCopy {
         Operand dst;
         int scratch_slot = -1;
+        int source_frame_slot = -1;
         RegClass reg_class = RegClass::GPR32;
       };
       std::vector<PendingPhiCopy> pending_copies;
@@ -701,12 +760,21 @@ void LowerPhiCopies(const ir::Function& ir_func, MachineFunction& machine_func,
         bool matched = false;
         for (size_t i = 0; i < phi->GetNumIncoming(); ++i) {
           if (phi->GetIncomingBlock(i) != pred) continue;
-          Operand src = MaterializeValue(phi->GetIncomingValue(i), machine_func, locs, edge_block);
+          auto* incoming = phi->GetIncomingValue(i);
           RegClass reg_class = GetRegClass(*phi->GetType());
+          auto loc_it = locs.find(incoming);
+          if (loc_it != locs.end() &&
+              loc_it->second.kind == ValueLoc::Kind::FrameSlot) {
+            pending_copies.push_back({dst, -1, loc_it->second.value, reg_class});
+            matched = true;
+            break;
+          }
+
+          Operand src = MaterializeValue(incoming, machine_func, locs, edge_block);
           int scratch_slot =
               machine_func.CreateFrameIndex(static_cast<int>(GetTypeSize(*phi->GetType())));
           edge_block.Append(Opcode::StoreStack, {src, Operand::FrameIndex(scratch_slot)});
-          pending_copies.push_back({dst, scratch_slot, reg_class});
+          pending_copies.push_back({dst, scratch_slot, -1, reg_class});
           matched = true;
           break;
         }
@@ -717,7 +785,9 @@ void LowerPhiCopies(const ir::Function& ir_func, MachineFunction& machine_func,
 
       for (auto it = pending_copies.rbegin(); it != pending_copies.rend(); ++it) {
         Operand tmp = CreateVReg(machine_func, it->reg_class);
-        edge_block.Append(Opcode::LoadStack, {tmp, Operand::FrameIndex(it->scratch_slot)});
+        const int frame_slot =
+            it->source_frame_slot >= 0 ? it->source_frame_slot : it->scratch_slot;
+        edge_block.Append(Opcode::LoadStack, {tmp, Operand::FrameIndex(frame_slot)});
         edge_block.Append(Opcode::PhiCopy, {it->dst, tmp});
       }
 

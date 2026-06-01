@@ -51,6 +51,7 @@ enum class Opcode {
   AddRRR_LSL,
   SubRR,
   MulRR,
+  MAddRRR,
   AsrRRI,
   AndRRI,
   SDivRR,
@@ -72,6 +73,7 @@ enum class Opcode {
   Call,
   B,
   BCond,
+  BCondFlag,
   Ret,
 };
 
