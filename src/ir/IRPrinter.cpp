@@ -80,6 +80,8 @@ static const char* OpcodeToString(Opcode op) {
       return "sitofp";
     case Opcode::FPToSI:
       return "fptosi";
+    case Opcode::Phi:
+      return "phi";
   }
   return "?";
 }
@@ -363,6 +365,18 @@ void IRPrinter::Print(const Module& module, std::ostream& os) {
                << TypeToString(*conv->GetOperand(0)->GetType()) << " "
                << ValueToString(conv->GetOperand(0)) << " to "
                << TypeToString(*conv->GetType()) << "\n";
+            break;
+          }
+          case Opcode::Phi: {
+            auto* phi = static_cast<const PhiInst*>(inst);
+            os << "  " << ValueToString(phi) << " = phi "
+               << TypeToString(*phi->GetType()) << " ";
+            for (size_t i = 0; i < phi->GetNumIncoming(); ++i) {
+              if (i > 0) os << ", ";
+              os << "[ " << ValueToString(phi->GetIncomingValue(i))
+                 << ", " << PrintLabel(phi->GetIncomingBlock(i)) << " ]";
+            }
+            os << "\n";
             break;
           }
         }

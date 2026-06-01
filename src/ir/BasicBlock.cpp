@@ -9,6 +9,7 @@
 
 #include "ir/IR.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace ir {
@@ -21,9 +22,12 @@ Function* BasicBlock::GetParent() const { return parent_; }
 
 void BasicBlock::SetParent(Function* parent) { parent_ = parent; }
 
-
 bool BasicBlock::HasTerminator() const {
   return !instructions_.empty() && instructions_.back()->IsTerminator();
+}
+
+Instruction* BasicBlock::GetTerminator() const {
+  return HasTerminator() ? instructions_.back().get() : nullptr;
 }
 
 // 按插入顺序返回块内指令序列。
@@ -40,6 +44,42 @@ const std::vector<BasicBlock*>& BasicBlock::GetPredecessors() const {
 
 const std::vector<BasicBlock*>& BasicBlock::GetSuccessors() const {
   return successors_;
+}
+
+void BasicBlock::EraseInstruction(Instruction* inst) {
+  if (!inst) return;
+  if (!inst->GetUses().empty()) {
+    throw std::runtime_error("BasicBlock::EraseInstruction 不能删除仍被使用的指令: " +
+                             inst->GetName());
+  }
+  auto it = std::find_if(
+      instructions_.begin(), instructions_.end(),
+      [&](const std::unique_ptr<Instruction>& item) { return item.get() == inst; });
+  if (it == instructions_.end()) {
+    return;
+  }
+  for (size_t i = 0; i < (*it)->GetNumOperands(); ++i) {
+    if (auto* operand = (*it)->GetOperand(i)) {
+      operand->RemoveUse(it->get(), i);
+    }
+  }
+  instructions_.erase(it);
+}
+
+void BasicBlock::ClearCFGEdges() {
+  predecessors_.clear();
+  successors_.clear();
+}
+
+void BasicBlock::AddSuccessor(BasicBlock* succ) {
+  if (!succ) return;
+  if (std::find(successors_.begin(), successors_.end(), succ) == successors_.end()) {
+    successors_.push_back(succ);
+  }
+  if (std::find(succ->predecessors_.begin(), succ->predecessors_.end(), this) ==
+      succ->predecessors_.end()) {
+    succ->predecessors_.push_back(this);
+  }
 }
 
 }  // namespace ir

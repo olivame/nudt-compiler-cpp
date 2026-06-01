@@ -27,6 +27,34 @@ const std::vector<std::unique_ptr<BasicBlock>>& Function::GetBlocks() const {
   return blocks_;
 }
 
+void Function::RebuildCFG() {
+  for (auto& block : blocks_) {
+    block->ClearCFGEdges();
+  }
+
+  for (auto& block : blocks_) {
+    auto* terminator = block->GetTerminator();
+    if (!terminator) {
+      continue;
+    }
+    switch (terminator->GetOpcode()) {
+      case Opcode::Br: {
+        auto* br = static_cast<BranchInst*>(terminator);
+        block->AddSuccessor(br->GetDest());
+        break;
+      }
+      case Opcode::CondBr: {
+        auto* cbr = static_cast<CondBranchInst*>(terminator);
+        block->AddSuccessor(cbr->GetTrueBlock());
+        block->AddSuccessor(cbr->GetFalseBlock());
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
 Argument* Function::AddArgument(std::shared_ptr<Type> ty, std::string name) {
   auto arg = std::make_unique<Argument>(std::move(ty), std::move(name), this, args_.size());
   auto* ptr = arg.get();

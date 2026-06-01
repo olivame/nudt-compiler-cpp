@@ -47,6 +47,18 @@ void User::AddOperand(Value* value) {
   value->AddUse(this, operand_index);
 }
 
+void User::ResetOperands(std::vector<Value*> operands) {
+  for (size_t i = 0; i < operands_.size(); ++i) {
+    if (auto* operand = operands_[i]) {
+      operand->RemoveUse(this, i);
+    }
+  }
+  operands_.clear();
+  for (auto* operand : operands) {
+    AddOperand(operand);
+  }
+}
+
 Instruction::Instruction(Opcode op, std::shared_ptr<Type> ty, std::string name)
     : User(std::move(ty), std::move(name)), opcode_(op) {}
 
@@ -262,7 +274,13 @@ CallInst::CallInst(Function* func, std::vector<Value*> args, std::string name)
 }
 
 Function* CallInst::GetFunc() const { return func_; }
-const std::vector<Value*>& CallInst::GetArgs() const { return args_; }
+const std::vector<Value*>& CallInst::GetArgs() const {
+  args_.clear();
+  for (size_t i = 1; i < GetNumOperands(); ++i) {
+    args_.push_back(GetOperand(i));
+  }
+  return args_;
+}
 
 GEPInst::GEPInst(std::shared_ptr<Type> ty, Value* ptr, std::vector<Value*> indices, std::string name)
     : Instruction(Opcode::GEP, std::move(ty), std::move(name)), indices_(std::move(indices)) {
@@ -273,7 +291,13 @@ GEPInst::GEPInst(std::shared_ptr<Type> ty, Value* ptr, std::vector<Value*> indic
 }
 
 Value* GEPInst::GetPtr() const { return GetOperand(0); }
-const std::vector<Value*>& GEPInst::GetIndices() const { return indices_; }
+const std::vector<Value*>& GEPInst::GetIndices() const {
+  indices_.clear();
+  for (size_t i = 1; i < GetNumOperands(); ++i) {
+    indices_.push_back(GetOperand(i));
+  }
+  return indices_;
+}
 
 SIToFPInst::SIToFPInst(std::shared_ptr<Type> ty, Value* val, std::string name)
     : Instruction(Opcode::SIToFP, std::move(ty), std::move(name)) {
@@ -283,6 +307,54 @@ SIToFPInst::SIToFPInst(std::shared_ptr<Type> ty, Value* val, std::string name)
 FPToSIInst::FPToSIInst(std::shared_ptr<Type> ty, Value* val, std::string name)
     : Instruction(Opcode::FPToSI, std::move(ty), std::move(name)) {
   AddOperand(val);
+}
+
+PhiInst::PhiInst(std::shared_ptr<Type> ty, std::string name)
+    : Instruction(Opcode::Phi, std::move(ty), std::move(name)) {
+  if (!type_ || (!type_->IsInt32() && !type_->IsFloat() && !type_->IsPointer())) {
+    throw std::runtime_error(FormatError("ir", "PhiInst 当前仅支持 i32、float 或 pointer"));
+  }
+}
+
+void PhiInst::AddIncoming(Value* value, BasicBlock* block) {
+  if (!value || !block) {
+    throw std::runtime_error(FormatError("ir", "PhiInst incoming 缺少 value 或 block"));
+  }
+  if (!value->GetType() || value->GetType()->GetKind() != GetType()->GetKind()) {
+    throw std::runtime_error(FormatError("ir", "PhiInst incoming value 类型不匹配"));
+  }
+  AddOperand(value);
+  AddOperand(block);
+}
+
+void PhiInst::RemoveIncomingBlock(BasicBlock* block) {
+  if (!block) return;
+  std::vector<Value*> operands;
+  operands.reserve(GetNumOperands());
+  for (size_t i = 0; i < GetNumIncoming(); ++i) {
+    if (GetIncomingBlock(i) == block) {
+      continue;
+    }
+    operands.push_back(GetIncomingValue(i));
+    operands.push_back(GetIncomingBlock(i));
+  }
+  ResetOperands(std::move(operands));
+}
+
+size_t PhiInst::GetNumIncoming() const { return GetNumOperands() / 2; }
+
+Value* PhiInst::GetIncomingValue(size_t index) const {
+  if (index >= GetNumIncoming()) {
+    throw std::out_of_range("PhiInst incoming index out of range");
+  }
+  return GetOperand(index * 2);
+}
+
+BasicBlock* PhiInst::GetIncomingBlock(size_t index) const {
+  if (index >= GetNumIncoming()) {
+    throw std::out_of_range("PhiInst incoming index out of range");
+  }
+  return static_cast<BasicBlock*>(GetOperand(index * 2 + 1));
 }
 
 }  // namespace ir
