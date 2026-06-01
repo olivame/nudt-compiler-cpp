@@ -212,6 +212,10 @@ bool IsPowerOfTwo(size_t value) {
   return value != 0 && (value & (value - 1)) == 0;
 }
 
+bool IsPositivePowerOfTwo(int value) {
+  return value > 0 && (value & (value - 1)) == 0;
+}
+
 int Log2Size(size_t value) {
   int shift = 0;
   while (value > 1) {
@@ -219,6 +223,32 @@ int Log2Size(size_t value) {
     ++shift;
   }
   return shift;
+}
+
+int Log2Int(int value) {
+  int shift = 0;
+  while (value > 1) {
+    value >>= 1;
+    ++shift;
+  }
+  return shift;
+}
+
+void LowerSignedDivPow2(MachineFunction& function, MachineBasicBlock& block,
+                        const Operand& dst, const Operand& lhs, int divisor) {
+  const int shift = Log2Int(divisor);
+  if (shift == 0) {
+    block.Append(Opcode::MovRR, {dst, lhs});
+    return;
+  }
+
+  Operand sign = CreateVReg(function, RegClass::GPR32);
+  Operand bias = CreateVReg(function, RegClass::GPR32);
+  Operand adjusted = CreateVReg(function, RegClass::GPR32);
+  block.Append(Opcode::AsrRRI, {sign, lhs, Operand::Imm(31)});
+  block.Append(Opcode::AndRRI, {bias, sign, Operand::Imm(divisor - 1)});
+  block.Append(Opcode::AddRR, {adjusted, lhs, bias});
+  block.Append(Opcode::AsrRRI, {dst, adjusted, Operand::Imm(shift)});
 }
 
 void AddConstantOffset(MachineFunction& function, MachineBasicBlock& block,
@@ -430,10 +460,10 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
     case ir::Opcode::Mod: {
       auto& bin = static_cast<const ir::BinaryInst&>(inst);
       Operand lhs = MaterializeValue(bin.GetLhs(), function, locs, block);
-      Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
       Operand dst = CreateVReg(function, GetRegClass(*bin.GetType()));
 
       if (bin.GetType()->IsFloat()) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         Opcode op;
         if (inst.GetOpcode() == ir::Opcode::Add) op = Opcode::FAdd;
         else if (inst.GetOpcode() == ir::Opcode::Sub) op = Opcode::FSub;
@@ -441,15 +471,35 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
         else if (inst.GetOpcode() == ir::Opcode::Div) op = Opcode::FDiv;
         else throw std::runtime_error("Float mod not supported");
         block.Append(op, {dst, lhs, rhs});
+      } else if ((inst.GetOpcode() == ir::Opcode::Div ||
+                  inst.GetOpcode() == ir::Opcode::Mod) &&
+                 dynamic_cast<const ir::ConstantInt*>(bin.GetRhs()) &&
+                 IsPositivePowerOfTwo(
+                     static_cast<const ir::ConstantInt*>(bin.GetRhs())->GetValue())) {
+        auto* divisor = static_cast<const ir::ConstantInt*>(bin.GetRhs());
+        if (inst.GetOpcode() == ir::Opcode::Div) {
+          LowerSignedDivPow2(function, block, dst, lhs, divisor->GetValue());
+        } else {
+          Operand q = CreateVReg(function, RegClass::GPR32);
+          Operand rhs = CreateVReg(function, RegClass::GPR32);
+          LowerSignedDivPow2(function, block, q, lhs, divisor->GetValue());
+          block.Append(Opcode::MovImm, {rhs, Operand::Imm(divisor->GetValue())});
+          block.Append(Opcode::MSubRRR, {dst, q, rhs, lhs});
+        }
       } else if (inst.GetOpcode() == ir::Opcode::Add) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         block.Append(Opcode::AddRR, {dst, lhs, rhs});
       } else if (inst.GetOpcode() == ir::Opcode::Sub) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         block.Append(Opcode::SubRR, {dst, lhs, rhs});
       } else if (inst.GetOpcode() == ir::Opcode::Mul) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         block.Append(Opcode::MulRR, {dst, lhs, rhs});
       } else if (inst.GetOpcode() == ir::Opcode::Div) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         block.Append(Opcode::SDivRR, {dst, lhs, rhs});
       } else if (inst.GetOpcode() == ir::Opcode::Mod) {
+        Operand rhs = MaterializeValue(bin.GetRhs(), function, locs, block);
         Operand q = CreateVReg(function, RegClass::GPR32);
         block.Append(Opcode::SDivRR, {q, lhs, rhs});
         block.Append(Opcode::MSubRRR, {dst, q, rhs, lhs});

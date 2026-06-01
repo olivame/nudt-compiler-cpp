@@ -258,6 +258,16 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
                << PhysRegName(ops.at(1).GetReg()) << ", "
                << PhysRegName(ops.at(2).GetReg()) << "\n";
             break;
+          case Opcode::AsrRRI:
+            os << "  asr " << PhysRegName(ops.at(0).GetReg()) << ", "
+               << PhysRegName(ops.at(1).GetReg()) << ", #"
+               << ops.at(2).GetImm() << "\n";
+            break;
+          case Opcode::AndRRI:
+            os << "  and " << PhysRegName(ops.at(0).GetReg()) << ", "
+               << PhysRegName(ops.at(1).GetReg()) << ", #"
+               << ops.at(2).GetImm() << "\n";
+            break;
           case Opcode::SDivRR:
             os << "  sdiv " << PhysRegName(ops.at(0).GetReg()) << ", "
                << PhysRegName(ops.at(1).GetReg()) << ", "

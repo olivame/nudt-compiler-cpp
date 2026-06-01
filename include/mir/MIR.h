@@ -51,6 +51,8 @@ enum class Opcode {
   AddRRR_LSL,
   SubRR,
   MulRR,
+  AsrRRI,
+  AndRRI,
   SDivRR,
   MSubRRR,
   Sxtw,

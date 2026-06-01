@@ -159,6 +159,8 @@ std::vector<int> GetUseIndices(Opcode opcode) {
     case Opcode::AddRRR_LSL: return {1, 2};
     case Opcode::SubRR: return {1, 2};
     case Opcode::MulRR: return {1, 2};
+    case Opcode::AsrRRI: return {1};
+    case Opcode::AndRRI: return {1};
     case Opcode::SDivRR: return {1, 2};
     case Opcode::MSubRRR: return {1, 2, 3};
     case Opcode::Sxtw: return {1};
@@ -192,6 +194,8 @@ std::vector<int> GetDefIndices(Opcode opcode) {
     case Opcode::AddRRR_LSL:
     case Opcode::SubRR:
     case Opcode::MulRR:
+    case Opcode::AsrRRI:
+    case Opcode::AndRRI:
     case Opcode::SDivRR:
     case Opcode::MSubRRR:
     case Opcode::Sxtw:
