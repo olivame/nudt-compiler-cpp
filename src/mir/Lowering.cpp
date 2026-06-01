@@ -208,6 +208,63 @@ Operand MaterializeAddress(const ir::Value* value, MachineFunction& function,
   return dst;
 }
 
+bool IsPowerOfTwo(size_t value) {
+  return value != 0 && (value & (value - 1)) == 0;
+}
+
+int Log2Size(size_t value) {
+  int shift = 0;
+  while (value > 1) {
+    value >>= 1;
+    ++shift;
+  }
+  return shift;
+}
+
+void AddConstantOffset(MachineFunction& function, MachineBasicBlock& block,
+                       Operand& acc, long long offset) {
+  if (offset == 0) return;
+  if (offset > 0 && offset <= 4095) {
+    block.Append(Opcode::AddRRI, {acc, acc, Operand::Imm(static_cast<int>(offset))});
+    return;
+  }
+
+  Operand offset_reg = CreateVReg(function, RegClass::GPR64);
+  block.Append(Opcode::MovImm, {offset_reg, Operand::Imm(static_cast<int>(offset))});
+  block.Append(Opcode::AddRR, {acc, acc, offset_reg});
+}
+
+void AddScaledIndex(MachineFunction& function, MachineBasicBlock& block,
+                    Operand& acc, ir::Value* index_val, size_t element_size,
+                    const ValueLocMap& locs) {
+  if (auto* ci = dynamic_cast<ir::ConstantInt*>(index_val)) {
+    AddConstantOffset(function, block, acc,
+                      static_cast<long long>(ci->GetValue()) *
+                          static_cast<long long>(element_size));
+    return;
+  }
+
+  Operand index = MaterializeValue(index_val, function, locs, block);
+  if (IsPowerOfTwo(element_size)) {
+    const int shift = Log2Size(element_size);
+    if (shift <= 4) {
+      block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(shift)});
+      return;
+    }
+    Operand xindex = CreateVReg(function, RegClass::GPR64);
+    block.Append(Opcode::Sxtw, {xindex, index});
+    block.Append(Opcode::AddRRR_LSL, {acc, acc, xindex, Operand::Imm(shift)});
+    return;
+  }
+
+  Operand xindex = CreateVReg(function, RegClass::GPR64);
+  Operand scale = CreateVReg(function, RegClass::GPR64);
+  block.Append(Opcode::Sxtw, {xindex, index});
+  block.Append(Opcode::MovImm, {scale, Operand::Imm(static_cast<int>(element_size))});
+  block.Append(Opcode::MulRR, {xindex, xindex, scale});
+  block.Append(Opcode::AddRR, {acc, acc, xindex});
+}
+
 void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
                       MachineBasicBlock& block, ValueLocMap& locs) {
   switch (inst.GetOpcode()) {
@@ -266,23 +323,8 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
         ir::Value* index_val = gep.GetIndices()[i];
 
         if (i == 0) {
-          if (auto* ci = dynamic_cast<ir::ConstantInt*>(index_val); ci && ci->GetValue() == 0) {
-            continue;
-          }
-          Operand index = MaterializeValue(index_val, function, locs, block);
           size_t element_size = GetTypeSize(*cur_ty);
-          if (element_size == 4) {
-            block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(2)});
-          } else if (element_size == 8) {
-            block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(3)});
-          } else {
-            Operand xindex = CreateVReg(function, RegClass::GPR64);
-            Operand scale = CreateVReg(function, RegClass::GPR64);
-            block.Append(Opcode::Sxtw, {xindex, index});
-            block.Append(Opcode::MovImm, {scale, Operand::Imm(static_cast<int>(element_size))});
-            block.Append(Opcode::MulRR, {xindex, xindex, scale});
-            block.Append(Opcode::AddRR, {acc, acc, xindex});
-          }
+          AddScaledIndex(function, block, acc, index_val, element_size, locs);
           continue;
         }
 
@@ -290,19 +332,7 @@ void LowerInstruction(const ir::Instruction& inst, MachineFunction& function,
           throw std::runtime_error(FormatError("mir", "GEP 索引超出范围或类型不是数组"));
         }
         size_t element_size = GetTypeSize(*cur_ty->GetElementType());
-        Operand index = MaterializeValue(index_val, function, locs, block);
-        if (element_size == 4) {
-          block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(2)});
-        } else if (element_size == 8) {
-          block.Append(Opcode::AddRRR_LSL, {acc, acc, index, Operand::Imm(3)});
-        } else {
-          Operand xindex = CreateVReg(function, RegClass::GPR64);
-          Operand scale = CreateVReg(function, RegClass::GPR64);
-          block.Append(Opcode::Sxtw, {xindex, index});
-          block.Append(Opcode::MovImm, {scale, Operand::Imm(static_cast<int>(element_size))});
-          block.Append(Opcode::MulRR, {xindex, xindex, scale});
-          block.Append(Opcode::AddRR, {acc, acc, xindex});
-        }
+        AddScaledIndex(function, block, acc, index_val, element_size, locs);
         cur_ty = cur_ty->GetElementType();
       }
 

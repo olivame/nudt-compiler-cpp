@@ -287,15 +287,17 @@ std::vector<Interval> BuildIntervals(const MachineFunction& function) {
         if (idx >= static_cast<int>(inst.GetOperands().size())) continue;
         const auto& operand = inst.GetOperands().at(idx);
         if (operand.GetKind() == Operand::Kind::VReg) {
-          const int def_pos =
-              (inst.GetOpcode() == Opcode::PhiCopy && phi_target_idx >= 0)
-                  ? phi_target_pos
-                  : pos;
-          TouchInterval(intervals, operand.GetVReg(), def_pos);
-          intervals.at(operand.GetVReg()).touched_blocks.insert(
-              inst.GetOpcode() == Opcode::PhiCopy && phi_target_idx >= 0
-                  ? phi_target_idx
-                  : static_cast<int>(block_idx));
+          if (inst.GetOpcode() == Opcode::PhiCopy && phi_target_idx >= 0) {
+            TouchInterval(intervals, operand.GetVReg(), phi_target_pos);
+            TouchInterval(intervals, operand.GetVReg(), blocks[block_idx].end_pos);
+            intervals.at(operand.GetVReg()).touched_blocks.insert(phi_target_idx);
+            intervals.at(operand.GetVReg()).touched_blocks.insert(
+                static_cast<int>(block_idx));
+          } else {
+            TouchInterval(intervals, operand.GetVReg(), pos);
+            intervals.at(operand.GetVReg()).touched_blocks.insert(
+                static_cast<int>(block_idx));
+          }
         }
       }
       ++pos;
