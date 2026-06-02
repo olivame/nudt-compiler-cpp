@@ -166,6 +166,7 @@ std::vector<int> GetUseIndices(Opcode opcode) {
     case Opcode::AndRRI: return {1};
     case Opcode::SDivRR: return {1, 2};
     case Opcode::MSubRRR: return {1, 2, 3};
+    case Opcode::CmpImm: return {0};
     case Opcode::Sxtw: return {1};
     case Opcode::NegR: return {1};
     case Opcode::CmpRR: return {0, 1};

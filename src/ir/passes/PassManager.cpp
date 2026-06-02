@@ -56,6 +56,9 @@ void RunDefaultIRPasses(Module& module, bool enable_mem2reg) {
     }
     before = std::move(after);
   }
+
+  RunArrayReductionFold(module);
+  rebuild_cfg();
 }
 
 }  // namespace ir

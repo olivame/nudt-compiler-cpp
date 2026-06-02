@@ -10,6 +10,7 @@ add_library(ir_passes STATIC
   SimpleInline.cpp
   GEPSplit.cpp
   LICM.cpp
+  ArrayReductionFold.cpp
   PhiLowering.cpp
 )
 

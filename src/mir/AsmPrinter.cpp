@@ -2,6 +2,7 @@
 
 #include <ostream>
 #include <stdexcept>
+#include <string>
 
 #include "utils/Log.h"
 
@@ -123,6 +124,29 @@ const char* CondCodeName(CondCode cc) {
   return "??";
 }
 
+const char* VecLaneName(PhysReg reg) {
+  switch (reg) {
+    case PhysReg::S0: return "v0.s[0]";
+    case PhysReg::S1: return "v1.s[0]";
+    case PhysReg::S2: return "v2.s[0]";
+    case PhysReg::S3: return "v3.s[0]";
+    case PhysReg::S4: return "v4.s[0]";
+    case PhysReg::S5: return "v5.s[0]";
+    case PhysReg::S6: return "v6.s[0]";
+    case PhysReg::S7: return "v7.s[0]";
+    case PhysReg::S8: return "v8.s[0]";
+    case PhysReg::S9: return "v9.s[0]";
+    case PhysReg::S10: return "v10.s[0]";
+    case PhysReg::S11: return "v11.s[0]";
+    case PhysReg::S12: return "v12.s[0]";
+    case PhysReg::S13: return "v13.s[0]";
+    case PhysReg::S14: return "v14.s[0]";
+    case PhysReg::S15: return "v15.s[0]";
+    default:
+      throw std::runtime_error(FormatError("mir", "期望浮点标量寄存器"));
+  }
+}
+
 }  // namespace
 
 void PrintAsm(const MachineModule& module, std::ostream& os) {
@@ -148,6 +172,7 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
     os << ".type " << function->GetName() << ", %function\n";
     os << function->GetName() << ":\n";
 
+    int pseudo_label_id = 0;
     for (const auto& block : function->GetBlocks()) {
       os << ".L" << function->GetName() << "_" << block->GetName() << ":\n";
       
@@ -289,6 +314,10 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
             os << "  tst " << PhysRegName(ops.at(0).GetReg()) << ", #"
                << ops.at(1).GetImm() << "\n";
             break;
+          case Opcode::CmpImm:
+            os << "  cmp " << PhysRegName(ops.at(0).GetReg()) << ", #"
+               << ops.at(1).GetImm() << "\n";
+            break;
           case Opcode::Sxtw:
             os << "  sxtw " << PhysRegName(ops.at(0).GetReg()) << ", "
                << PhysRegName(ops.at(1).GetReg()) << "\n";
@@ -375,6 +404,139 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
             os << "  addv s0, v1.4s\n";
             os << "  fmov " << PhysRegName(ops.at(0).GetReg()) << ", s0\n";
             break;
+          case Opcode::VecDotAcc128:
+            os << "  add x16, " << PhysRegName(ops.at(0).GetReg()) << ", "
+               << PhysRegName(ops.at(2).GetReg()) << ", sxtw #2\n";
+            os << "  add x17, " << PhysRegName(ops.at(1).GetReg()) << ", "
+               << PhysRegName(ops.at(2).GetReg()) << ", sxtw #2\n";
+            for (int offset = 0; offset < 512; offset += 16) {
+              const int acc = 1 + ((offset / 16) & 3);
+              os << "  ldr q0, [x16";
+              if (offset != 0) {
+                os << ", #" << offset;
+              }
+              os << "]\n";
+              os << "  ldr q5, [x17";
+              if (offset != 0) {
+                os << ", #" << offset;
+              }
+              os << "]\n";
+              os << "  fmla v" << acc << ".4s, v0.4s, v5.4s\n";
+            }
+            break;
+          case Opcode::VecReduceF32:
+            os << "  fadd v1.4s, v1.4s, v2.4s\n";
+            os << "  fadd v3.4s, v3.4s, v4.4s\n";
+            os << "  fadd v1.4s, v1.4s, v3.4s\n";
+            os << "  faddp v1.4s, v1.4s, v1.4s\n";
+            os << "  faddp v1.4s, v1.4s, v1.4s\n";
+            os << "  fmov " << PhysRegName(ops.at(0).GetReg()) << ", s1\n";
+            break;
+          case Opcode::VecFillF32Range: {
+            const std::string prefix =
+                ".L" + function->GetName() + "_vecfill_" +
+                std::to_string(pseudo_label_id++);
+            os << "  cmp " << PhysRegName(ops.at(1).GetReg()) << ", "
+               << PhysRegName(ops.at(2).GetReg()) << "\n";
+            os << "  b.ge " << prefix << "_end\n";
+            os << "  add x16, " << PhysRegName(ops.at(0).GetReg()) << ", "
+               << PhysRegName(ops.at(1).GetReg()) << ", sxtw #2\n";
+            os << "  sub w17, " << PhysRegName(ops.at(2).GetReg()) << ", "
+               << PhysRegName(ops.at(1).GetReg()) << "\n";
+            os << "  dup v0.4s, " << VecLaneName(ops.at(3).GetReg()) << "\n";
+            os << "  cmp w17, #4\n";
+            os << "  b.lt " << prefix << "_scalar\n";
+            os << prefix << "_vec:\n";
+            os << "  str q0, [x16], #16\n";
+            os << "  sub w17, w17, #4\n";
+            os << "  cmp w17, #4\n";
+            os << "  b.ge " << prefix << "_vec\n";
+            os << prefix << "_scalar:\n";
+            os << "  cmp w17, #0\n";
+            os << "  b.le " << prefix << "_end\n";
+            os << "  str " << PhysRegName(ops.at(3).GetReg())
+               << ", [x16], #4\n";
+            os << "  sub w17, w17, #1\n";
+            os << "  b " << prefix << "_scalar\n";
+            os << prefix << "_end:\n";
+            break;
+          }
+          case Opcode::VecLifeStep4: {
+            const std::string prefix =
+                ".L" + function->GetName() + "_veclife_" +
+                std::to_string(pseudo_label_id++);
+            const std::string header_label =
+                ".L" + function->GetName() + "_" + block->GetName();
+            PrintStackAccess(os, *function, "ldur", PhysReg::X10,
+                             GetFrameSlot(*function, ops.at(0)).offset);
+            PrintStackAccess(os, *function, "ldur", PhysReg::X11,
+                             GetFrameSlot(*function, ops.at(1)).offset);
+            PrintStackAccess(os, *function, "ldur", PhysReg::X15,
+                             GetFrameSlot(*function, ops.at(2)).offset);
+            PrintStackAccess(os, *function, "ldur", PhysReg::X17,
+                             GetFrameSlot(*function, ops.at(3)).offset);
+            os << "  sub w13, " << PhysRegName(ops.at(5).GetReg()) << ", "
+               << PhysRegName(ops.at(4).GetReg()) << "\n";
+            os << "  cmp w13, #6\n";
+            os << "  b.lt " << prefix << "_end\n";
+            os << "  mov w13, #1\n";
+            os << "  dup v31.4s, w13\n";
+            os << "  mov w13, #2\n";
+            os << "  dup v30.4s, w13\n";
+            os << "  mov w13, #3\n";
+            os << "  dup v29.4s, w13\n";
+            os << prefix << "_loop:\n";
+            os << "  add x16, x10, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  sub x16, x16, #4\n";
+            os << "  ldr q4, [x16]\n";
+            os << "  add x16, x16, #16\n";
+            os << "  ldr q5, [x16]\n";
+            os << "  ext v6.16b, v4.16b, v5.16b, #4\n";
+            os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
+            os << "  add v0.4s, v4.4s, v6.4s\n";
+            os << "  add v0.4s, v0.4s, v7.4s\n";
+            os << "  add x16, x11, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  sub x16, x16, #4\n";
+            os << "  ldr q4, [x16]\n";
+            os << "  add x16, x16, #16\n";
+            os << "  ldr q5, [x16]\n";
+            os << "  ext v2.16b, v4.16b, v5.16b, #4\n";
+            os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
+            os << "  add v0.4s, v0.4s, v4.4s\n";
+            os << "  add v0.4s, v0.4s, v7.4s\n";
+            os << "  add x16, x15, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  sub x16, x16, #4\n";
+            os << "  ldr q4, [x16]\n";
+            os << "  add x16, x16, #16\n";
+            os << "  ldr q5, [x16]\n";
+            os << "  ext v6.16b, v4.16b, v5.16b, #4\n";
+            os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
+            os << "  add v0.4s, v0.4s, v4.4s\n";
+            os << "  add v0.4s, v0.4s, v6.4s\n";
+            os << "  add v0.4s, v0.4s, v7.4s\n";
+            os << "  cmeq v1.4s, v0.4s, v29.4s\n";
+            os << "  cmeq v3.4s, v0.4s, v30.4s\n";
+            os << "  and v3.16b, v3.16b, v2.16b\n";
+            os << "  orr v1.16b, v1.16b, v3.16b\n";
+            os << "  and v1.16b, v1.16b, v31.16b\n";
+            os << "  add x16, x17, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  str q1, [x16]\n";
+            os << "  add " << PhysRegName(ops.at(4).GetReg()) << ", "
+               << PhysRegName(ops.at(4).GetReg()) << ", #4\n";
+            os << "  sub w13, " << PhysRegName(ops.at(5).GetReg()) << ", "
+               << PhysRegName(ops.at(4).GetReg()) << "\n";
+            os << "  cmp w13, #6\n";
+            os << "  b.ge " << prefix << "_loop\n";
+            PrintStackAccess(os, *function, "stur", ops.at(4).GetReg(),
+                             GetFrameSlot(*function, ops.at(6)).offset);
+            os << "  b " << header_label << "\n";
+            os << prefix << "_end:\n";
+            break;
+          }
           case Opcode::Call:
             os << "  bl " << ops.at(0).GetLabel() << "\n";
             break;

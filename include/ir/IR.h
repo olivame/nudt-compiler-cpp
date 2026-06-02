@@ -563,6 +563,7 @@ void RunLocalMemOpt(Module& module);
 void RunSimpleInline(Module& module);
 void RunGEPSplit(Module& module);
 void RunLICM(Module& module);
+void RunArrayReductionFold(Module& module);
 void RunLowerPhiToMemory(Module& module);
 void RunDefaultIRPasses(Module& module, bool enable_mem2reg = false);
 
