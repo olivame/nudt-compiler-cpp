@@ -70,6 +70,8 @@ BasicBlock* Instruction::GetParent() const { return parent_; }
 
 void Instruction::SetParent(BasicBlock* parent) { parent_ = parent; }
 
+void Instruction::DropAllOperands() { ResetOperands({}); }
+
 BinaryInst::BinaryInst(Opcode op, std::shared_ptr<Type> ty, Value* lhs,
                        Value* rhs, std::string name)
     : Instruction(op, std::move(ty), std::move(name)) {

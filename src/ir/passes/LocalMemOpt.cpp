@@ -16,6 +16,7 @@ using MemState = std::unordered_map<Value*, Value*>;
 bool RunOnBlock(BasicBlock& block) {
   bool changed = false;
   MemState known_values;
+  std::unordered_map<Value*, Value*> loaded_from_ptr;
   std::vector<Instruction*> to_delete;
 
   for (const auto& inst_ptr : block.GetInstructions()) {
@@ -31,10 +32,26 @@ bool RunOnBlock(BasicBlock& block) {
       } else {
         known_values[load->GetPtr()] = load;
       }
+      loaded_from_ptr[load] = load->GetPtr();
       continue;
     }
 
     if (auto* store = dynamic_cast<StoreInst*>(inst)) {
+      auto loaded_it = loaded_from_ptr.find(store->GetValue());
+      if (loaded_it != loaded_from_ptr.end() &&
+          loaded_it->second == store->GetPtr()) {
+        to_delete.push_back(store);
+        changed = true;
+        continue;
+      }
+
+      for (auto it = loaded_from_ptr.begin(); it != loaded_from_ptr.end();) {
+        if (it->first != store->GetValue()) {
+          it = loaded_from_ptr.erase(it);
+        } else {
+          ++it;
+        }
+      }
       known_values.clear();
       known_values[store->GetPtr()] = store->GetValue();
       continue;
@@ -42,6 +59,7 @@ bool RunOnBlock(BasicBlock& block) {
 
     if (dynamic_cast<CallInst*>(inst)) {
       known_values.clear();
+      loaded_from_ptr.clear();
       continue;
     }
   }

@@ -253,6 +253,7 @@ class Instruction : public User {
   bool IsTerminator() const;
   BasicBlock* GetParent() const;
   void SetParent(BasicBlock* parent);
+  void DropAllOperands();
 
  private:
   Opcode opcode_;
