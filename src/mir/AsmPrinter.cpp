@@ -444,13 +444,38 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
             os << "  sub w17, " << PhysRegName(ops.at(2).GetReg()) << ", "
                << PhysRegName(ops.at(1).GetReg()) << "\n";
             os << "  dup v0.4s, " << VecLaneName(ops.at(3).GetReg()) << "\n";
+            os << "  cmp w17, #64\n";
+            os << "  b.lt " << prefix << "_vec16\n";
+            os << prefix << "_vec64:\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  sub w17, w17, #64\n";
+            os << "  cmp w17, #64\n";
+            os << "  b.ge " << prefix << "_vec64\n";
+            os << prefix << "_vec16:\n";
+            os << "  cmp w17, #16\n";
+            os << "  b.lt " << prefix << "_vec8\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  sub w17, w17, #16\n";
+            os << "  cmp w17, #16\n";
+            os << "  b.ge " << prefix << "_vec16\n";
+            os << prefix << "_vec8:\n";
+            os << "  cmp w17, #8\n";
+            os << "  b.lt " << prefix << "_vec4\n";
+            os << "  stp q0, q0, [x16], #32\n";
+            os << "  sub w17, w17, #8\n";
+            os << prefix << "_vec4:\n";
             os << "  cmp w17, #4\n";
             os << "  b.lt " << prefix << "_scalar\n";
-            os << prefix << "_vec:\n";
             os << "  str q0, [x16], #16\n";
             os << "  sub w17, w17, #4\n";
-            os << "  cmp w17, #4\n";
-            os << "  b.ge " << prefix << "_vec\n";
             os << prefix << "_scalar:\n";
             os << "  cmp w17, #0\n";
             os << "  b.le " << prefix << "_end\n";
@@ -475,43 +500,40 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
                              GetFrameSlot(*function, ops.at(2)).offset);
             PrintStackAccess(os, *function, "ldur", PhysReg::X17,
                              GetFrameSlot(*function, ops.at(3)).offset);
-            os << "  sub w13, " << PhysRegName(ops.at(5).GetReg()) << ", "
-               << PhysRegName(ops.at(4).GetReg()) << "\n";
-            os << "  cmp w13, #6\n";
-            os << "  b.lt " << prefix << "_end\n";
-            os << "  mov w13, #1\n";
-            os << "  dup v31.4s, w13\n";
-            os << "  mov w13, #2\n";
-            os << "  dup v30.4s, w13\n";
-            os << "  mov w13, #3\n";
-            os << "  dup v29.4s, w13\n";
-            os << prefix << "_loop:\n";
-            os << "  add x16, x10, " << PhysRegName(ops.at(4).GetReg())
+            os << "  sub w13, " << PhysRegName(ops.at(5).GetReg())
+               << ", #6\n";
+            os << "  cmp " << PhysRegName(ops.at(4).GetReg())
+               << ", w13\n";
+            os << "  b.gt " << prefix << "_end\n";
+            os << "  movi v31.4s, #1\n";
+            os << "  movi v30.4s, #2\n";
+            os << "  movi v29.4s, #3\n";
+            os << "  add x10, x10, " << PhysRegName(ops.at(4).GetReg())
                << ", sxtw #2\n";
-            os << "  sub x16, x16, #4\n";
-            os << "  ldr q4, [x16]\n";
-            os << "  add x16, x16, #16\n";
-            os << "  ldr q5, [x16]\n";
+            os << "  sub x10, x10, #4\n";
+            os << "  add x11, x11, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  sub x11, x11, #4\n";
+            os << "  add x15, x15, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << "  sub x15, x15, #4\n";
+            os << "  add x17, x17, " << PhysRegName(ops.at(4).GetReg())
+               << ", sxtw #2\n";
+            os << prefix << "_loop:\n";
+            os << "  ldr q4, [x10], #16\n";
+            os << "  ldr q5, [x10]\n";
             os << "  ext v6.16b, v4.16b, v5.16b, #4\n";
             os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
             os << "  add v0.4s, v4.4s, v6.4s\n";
             os << "  add v0.4s, v0.4s, v7.4s\n";
-            os << "  add x16, x11, " << PhysRegName(ops.at(4).GetReg())
-               << ", sxtw #2\n";
-            os << "  sub x16, x16, #4\n";
-            os << "  ldr q4, [x16]\n";
-            os << "  add x16, x16, #16\n";
-            os << "  ldr q5, [x16]\n";
+            os << "  ldr q4, [x11], #16\n";
+            os << "  ldr q5, [x11]\n";
             os << "  ext v2.16b, v4.16b, v5.16b, #4\n";
             os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
             os << "  add v0.4s, v0.4s, v4.4s\n";
             os << "  add v0.4s, v0.4s, v7.4s\n";
-            os << "  add x16, x15, " << PhysRegName(ops.at(4).GetReg())
-               << ", sxtw #2\n";
-            os << "  sub x16, x16, #4\n";
-            os << "  ldr q4, [x16]\n";
-            os << "  add x16, x16, #16\n";
-            os << "  ldr q5, [x16]\n";
+            os << "  ldr q4, [x15], #16\n";
+            os << "  ldr q5, [x15]\n";
             os << "  ext v6.16b, v4.16b, v5.16b, #4\n";
             os << "  ext v7.16b, v4.16b, v5.16b, #8\n";
             os << "  add v0.4s, v0.4s, v4.4s\n";
@@ -522,15 +544,12 @@ void PrintAsm(const MachineModule& module, std::ostream& os) {
             os << "  and v3.16b, v3.16b, v2.16b\n";
             os << "  orr v1.16b, v1.16b, v3.16b\n";
             os << "  and v1.16b, v1.16b, v31.16b\n";
-            os << "  add x16, x17, " << PhysRegName(ops.at(4).GetReg())
-               << ", sxtw #2\n";
-            os << "  str q1, [x16]\n";
+            os << "  str q1, [x17], #16\n";
             os << "  add " << PhysRegName(ops.at(4).GetReg()) << ", "
                << PhysRegName(ops.at(4).GetReg()) << ", #4\n";
-            os << "  sub w13, " << PhysRegName(ops.at(5).GetReg()) << ", "
-               << PhysRegName(ops.at(4).GetReg()) << "\n";
-            os << "  cmp w13, #6\n";
-            os << "  b.ge " << prefix << "_loop\n";
+            os << "  cmp " << PhysRegName(ops.at(4).GetReg())
+               << ", w13\n";
+            os << "  b.le " << prefix << "_loop\n";
             PrintStackAccess(os, *function, "stur", ops.at(4).GetReg(),
                              GetFrameSlot(*function, ops.at(6)).offset);
             os << "  b " << header_label << "\n";
