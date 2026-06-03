@@ -9,9 +9,12 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace ir {
 namespace {
+
+enum class PureState { Visiting, Pure, Impure };
 
 bool IsCommutativeBinary(Opcode op) {
   return op == Opcode::Add || op == Opcode::Mul;
@@ -21,7 +24,95 @@ bool IsCommutativeCmp(CmpOp op) {
   return op == CmpOp::Eq || op == CmpOp::Ne;
 }
 
-bool IsCSECandidate(const Instruction& inst) {
+bool IsSafeDivOrMod(const Instruction& inst) {
+  if (inst.GetOpcode() != Opcode::Div && inst.GetOpcode() != Opcode::Mod) {
+    return false;
+  }
+  auto* bin = dynamic_cast<const BinaryInst*>(&inst);
+  if (!bin || !bin->GetType() || !bin->GetType()->IsInt32()) {
+    return false;
+  }
+  auto* rhs = dynamic_cast<ConstantInt*>(bin->GetRhs());
+  return rhs && rhs->GetValue() != 0;
+}
+
+bool IsSpeculatablePureFunction(
+    Function& func, std::unordered_map<const Function*, PureState>& pure_cache);
+
+bool IsSpeculatablePureCall(
+    const CallInst& call,
+    std::unordered_map<const Function*, PureState>& pure_cache) {
+  if (!call.GetType() || call.GetType()->IsVoid() || !call.GetFunc()) {
+    return false;
+  }
+  return IsSpeculatablePureFunction(*call.GetFunc(), pure_cache);
+}
+
+bool IsSpeculatablePureFunction(
+    Function& func, std::unordered_map<const Function*, PureState>& pure_cache) {
+  if (func.GetBlocks().empty()) {
+    return false;
+  }
+
+  auto cache_it = pure_cache.find(&func);
+  if (cache_it != pure_cache.end()) {
+    return cache_it->second == PureState::Pure ||
+           cache_it->second == PureState::Visiting;
+  }
+
+  pure_cache[&func] = PureState::Visiting;
+  for (const auto& block : func.GetBlocks()) {
+    if (!block) {
+      continue;
+    }
+    for (const auto& inst_ptr : block->GetInstructions()) {
+      auto* inst = inst_ptr.get();
+      if (!inst) {
+        continue;
+      }
+      switch (inst->GetOpcode()) {
+        case Opcode::Add:
+        case Opcode::Sub:
+        case Opcode::Mul:
+        case Opcode::Neg:
+        case Opcode::Cmp:
+        case Opcode::FCmp:
+        case Opcode::Zext:
+        case Opcode::Br:
+        case Opcode::CondBr:
+        case Opcode::GEP:
+        case Opcode::SIToFP:
+        case Opcode::FPToSI:
+        case Opcode::Phi:
+        case Opcode::Ret:
+          break;
+        case Opcode::Div:
+        case Opcode::Mod:
+          if (!IsSafeDivOrMod(*inst)) {
+            pure_cache[&func] = PureState::Impure;
+            return false;
+          }
+          break;
+        case Opcode::Call:
+          if (!IsSpeculatablePureCall(static_cast<const CallInst&>(*inst),
+                                      pure_cache)) {
+            pure_cache[&func] = PureState::Impure;
+            return false;
+          }
+          break;
+        default:
+          pure_cache[&func] = PureState::Impure;
+          return false;
+      }
+    }
+  }
+
+  pure_cache[&func] = PureState::Pure;
+  return true;
+}
+
+bool IsCSECandidate(const Instruction& inst,
+                    std::unordered_map<const Function*, PureState>& pure_cache) {
   switch (inst.GetOpcode()) {
     case Opcode::Add:
     case Opcode::Sub:
@@ -36,6 +127,9 @@ bool IsCSECandidate(const Instruction& inst) {
     case Opcode::FPToSI:
     case Opcode::GEP:
       return true;
+    case Opcode::Call:
+      return IsSpeculatablePureCall(static_cast<const CallInst&>(inst),
+                                    pure_cache);
     default:
       return false;
   }
@@ -115,13 +209,24 @@ std::string KeyForInstruction(const Instruction& inst) {
     return key;
   }
 
+  if (auto* call = dynamic_cast<const CallInst*>(&inst)) {
+    std::string key =
+        "call:" + std::to_string(reinterpret_cast<std::uintptr_t>(call->GetFunc()));
+    for (auto* arg : call->GetArgs()) {
+      key += ":" + std::to_string(reinterpret_cast<std::uintptr_t>(arg));
+    }
+    return key;
+  }
+
   return {};
 }
 
-void RunCSEOnBlock(BasicBlock& block) {
+void RunCSEOnBlock(BasicBlock& block,
+                   std::unordered_map<const Function*, PureState>& pure_cache) {
   std::unordered_map<std::string, Instruction*> available;
+  std::vector<Instruction*> to_delete;
   for (const auto& inst : block.GetInstructions()) {
-    if (!inst || !IsCSECandidate(*inst)) {
+    if (!inst || !IsCSECandidate(*inst, pure_cache)) {
       continue;
     }
     auto key = KeyForInstruction(*inst);
@@ -131,20 +236,26 @@ void RunCSEOnBlock(BasicBlock& block) {
     auto it = available.find(key);
     if (it != available.end()) {
       inst->ReplaceAllUsesWith(it->second);
+      to_delete.push_back(inst.get());
       continue;
     }
     available.emplace(std::move(key), inst.get());
+  }
+
+  for (auto* inst : to_delete) {
+    block.EraseInstruction(inst);
   }
 }
 
 }  // namespace
 
 void RunCSE(Module& module) {
+  std::unordered_map<const Function*, PureState> pure_cache;
   for (const auto& func : module.GetFunctions()) {
     if (!func) continue;
     for (const auto& block : func->GetBlocks()) {
       if (block) {
-        RunCSEOnBlock(*block);
+        RunCSEOnBlock(*block, pure_cache);
       }
     }
   }
