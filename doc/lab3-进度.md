@@ -1,78 +1,63 @@
-# Lab3：指令选择与汇编生成 - 开发进度与总结
+# Lab3：指令选择与汇编生成进度归档
 
-本文档总结了实验 3 的任务目标、实现细节及当前进度，旨在为后续开发（如优化或改进）提供清晰的参考。
+本文档记录 Lab3 当前后端实现状态。早期“固定寄存器 + 全栈槽”的描述已经过期；当前后端已接入虚拟寄存器 MIR、AArch64 lowering、调用约定、PHI 边拷贝、寄存器分配前的机器表示和完整汇编验证脚本。
 
-## 1. 实验任务概述
+## 1. 当前状态
 
-本阶段的任务是实现编译器的后端部分，将 Lab2 产生的 LLVM 风格中间表示（IR）翻译为 ARM64/AArch64 汇编代码。生成的汇编代码需能够：
+Lab3 当前已完成当前仓库实验范围内的 IR 到 AArch64 汇编主链路：
 
-- 通过交叉编译器（`aarch64-linux-gnu-gcc`）与 SysY 标准库（`sylib.c`）进行链接。
-- 在 QEMU 模拟器或真实 AArch64 环境中正确执行。
-- 完整覆盖 SysY 2022 规范，包括标量运算、多维数组访问、函数递归调用、浮点数运算及标准库函数交互。
-
-## 2. 当前实现状态
-
-**目前处于可用但仍待优化阶段**。功能测试可稳定通过，性能测试中个别样例仍存在运行时间过长或行为不稳定的问题，后端生成效率和代码质量仍有较大提升空间。
-
-## 3. 核心逻辑与关键实现点
-
-- **指令映射与选择**：
-  - 实现了从 IR 到机器指令（MachineInstr）的映射。
-  - 针对 SysY 特有的运算（如取模 `%`），通过 `sdiv` 和 `msub` 指令组合实现。
-  - 针对比较运算，采用了 `cmp` 配合 `cset` 生成布尔值的方案。
-- **全量浮点支持**：
-  - 引入了 S0-S15 浮点寄存器体系。
-  - 实现了浮点算术（`fadd`, `fsub`, `fmul`, `fdiv`）、比较（`fcmp`）及类型转换（`scvtf`, `fcvtzs`）。
-- **多维数组地址计算（GEP）**：
-  - 实现了递归的地址偏移计算逻辑。
-  - 能够根据数组各维度的大小自动计算复合索引对应的内存地址。
-- **大栈帧访问防御机制**：
-  - 针对 `vector_mul3` 等需要超大局部数组的用例，后端使用 `X16` 寄存器加载大偏移量。
-  - 解决了 `ldur/stur` 指令在偏移量超过 256 字节或 `add` 超过 4KB 时的溢出报错问题。
-- **多函数栈帧管理**：
-  - 实现了每个函数独立的 `Prologue`（序言）和 `Epilogue`（尾声）。
-  - 严格遵循 16 字节栈对齐规范，正确保存和恢复 FP（X29）与 LR（X30）。
-- **调用约定补全（本次更新）**：
-  - 补齐了“超过 8 个参数”的栈传参与取参逻辑。
-  - 修复了混合参数（`int/ptr` 与 `float`）场景下寄存器编号错误的问题，按 AArch64 规则分别为 GPR/FPR 计数分配。
-  - 调用点新增栈参数区的 16 字节对齐分配与回收。
-- **测试链路健壮性（本次更新）**：
-  - `verify_asm.sh` 新增 QEMU 执行超时控制（默认 600 秒，可通过 `SY_QEMU_TIMEOUT` 覆盖）。
-  - `test_lab3_final.sh` 默认设置 `SY_QEMU_TIMEOUT=600`，避免性能样例导致整轮测试卡死。
-
-## 4. 遗留问题与不足
-
-当前实现仍存在以下显著问题，需要后续进一步优化和修复：
-
-- **2025-MYO-20.sy 缺陷**：该用例在当前代码下运行虽然通过，但其逻辑对输入数据的兼容性处理较为脆弱，可能存在边界条件下访问异常的问题，急需改进优化。
-- **vector_mul3.sy 缺陷**：该用例在当前代码下运行一直不推出，就像陷入死循环一样，不知道怎么回事。
-- **执行性能极低**：
-  - **性能测试耗时过长：目前的 10 个性能测试用例运行速度非常慢，看对lab3是否有影响**。
-  - **冗余指令严重**：由于采用了全栈槽模型（所有变量均存储在内存中），导致生成的汇编中充斥着大量的 `ldr/str` 指令。
-- **寄存器分配缺失**：目前完全没有实现真正的寄存器分配逻辑（Lab5 任务），寄存器利用率极低。
-- **调用约定仍不完整**：虽然已支持 `>8` 参数与混合 `int/float` 参数寄存器分配，但尚未覆盖更完整 ABI 细节（如更复杂聚合类型参数传递）。
-- **缺乏指令优化**：生成的指令序列较为死板，未进行窥孔优化或指令合并（如 `add` 移位操作的充分利用）。
-
-## 5. 编译与运行指南
-
-### 编译项目
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j "$(nproc)"
+```text
+IR
+  -> LowerToMIR
+  -> MachineModule / MachineFunction / MachineBasicBlock
+  -> 虚拟寄存器 MIR
+  -> 后续 RegAlloc / Peephole / FrameLowering
+  -> PrintAsm
 ```
 
-### 自动化全量验证
+Lab3 阶段关注的是指令选择与汇编生成；Lab5 在此基础上完成真实物理寄存器分配和后端优化。
+
+## 2. 核心实现点
+
+- MIR 支持虚拟寄存器、物理寄存器、立即数、栈槽、标签和全局符号。
+- 整数算术 lowering 到 `AddRR`、`SubRR`、`MulRR`、`SDivRR`、`MSubRRR` 等机器指令。
+- 取模通过 `sdiv` + `msub` 实现。
+- 幂二除法/取模有专门 lowering，使用符号修正和算术右移。
+- 浮点算术 lowering 到 `FAdd`、`FSub`、`FMUL`、`FDiv`、`FNeg`。
+- 类型转换 lowering 到 `FCvtSI2FP` 和 `FCvtFP2SI`。
+- 比较表达式在只服务本地条件分支时直接生成 flags 分支，否则生成 `cmp/fcmp + cset`。
+- GEP 根据数组元素大小生成常量偏移、`add` 移位寻址或乘法缩放。
+- 全局变量使用 `adrp + add + ldr/str` 访问。
+- 函数调用按 AArch64 ABI 分配 `W/X0-W/X7` 和 `S0-S7` 参数寄存器，超出部分走栈参数区。
+- 返回值从 `W0` / `X0` / `S0` 搬到虚拟寄存器或由返回指令搬回。
+- PHI 通过前驱边块和 `PhiCopy` lowering，保证进入目标块前完成拷贝。
+
+## 3. 当前验证入口
+
+单用例：
 
 ```bash
-# 运行整合后的 21 个官方用例测试脚本
+./scripts/verify_asm.sh test/test_case/functional/simple_add.sy test/test_result/asm --run
+```
+
+Lab3 批量：
+
+```bash
 ./scripts/test_lab3_final.sh
 ```
 
-### 官方脚本单例验证
+脚本会覆盖当前 functional 和 performance 用例集合，生成汇编、链接 AArch64 可执行文件、在 QEMU 下运行，并与同名 `.out` 比对。
 
-```bash
-# 格式：./scripts/verify_asm.sh <.sy文件> <结果目录> --run
-./scripts/verify_asm.sh test/test_case/functional/simple_add.sy test/test_result/manual --run
-./scripts/verify_asm.sh test/test_case/performance/2025-MYO-20.sy test/test_result/manual --run
-```
+## 4. 与 Lab5/Lab6 的关系
+
+- Lab3 负责从 IR 生成语义正确的虚拟寄存器 MIR 和可打印汇编基础。
+- Lab5 负责把虚拟寄存器分配到物理寄存器，并处理 spill、栈帧和后端窥孔。
+- Lab6 在 IR 和 MIR 两层加入循环/向量化专项优化。
+
+因此如果调试最终汇编，应先确认：
+
+1. IR 是否正确。
+2. Lowering 产生的 MIR 是否表达了正确语义。
+3. RegAlloc 后是否还有虚拟寄存器残留。
+4. FrameLowering 后栈槽和 callee-saved 是否正确。
+5. AsmPrinter 输出是否符合 AArch64 汇编约束。

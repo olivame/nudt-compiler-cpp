@@ -2,59 +2,93 @@
 
 ## 1. 本实验定位
 
-本仓库当前提供了一个“最小可运行”的 IR -> AArch64 汇编示例链路。  
-Lab3 的目标是在该示例基础上扩展后端语义覆盖范围，逐步把更多 SysY IR 正确翻译为目标平台汇编代码。
+Lab3 负责把 IR 翻译到面向 AArch64 的 MIR，再打印为汇编。当前后端已经不是早期的固定寄存器最小示例，而是使用 MIR 虚拟寄存器、栈槽、调用约定和后续寄存器分配协同完成汇编生成。
 
-## 2. Lab3 要求
+## 2. 当前实现范围
 
-需要同学完成：
+当前 Lab3 覆盖：
 
-1. 熟悉 MIR 相关数据结构与后端阶段接口。
-2. 理解当前 IR -> MIR -> 汇编输出的最小实现流程。
-3. 在现有框架上扩展后端代码生成能力，使其覆盖课程要求的 SysY 语义。
+- IR `Module` / `Function` / `BasicBlock` 到 MIR 的结构映射
+- 整数、浮点和指针寄存器类别区分
+- 局部栈槽、全局变量、普通 load/store 和间接 load/store
+- GEP 地址计算，包含数组元素大小、常量偏移、变下标和移位寻址
+- 整数算术、浮点算术、取模、除法、幂二除法优化
+- 整数/浮点比较、条件跳转和布尔值生成
+- 函数调用、返回值和超过 8 个参数的栈传参
+- PHI 节点 lowering 为边块 `PhiCopy`
+- AArch64 汇编打印和 QEMU 运行验证
 
 ## 3. 相关文件
 
-以下文件与本实验内容相关，建议优先阅读。
-
 - `include/mir/MIR.h`
+- `src/mir/MIRContext.cpp`
+- `src/mir/MIRFunction.cpp`
+- `src/mir/MIRBasicBlock.cpp`
+- `src/mir/MIRInstr.cpp`
+- `src/mir/Register.cpp`
 - `src/mir/Lowering.cpp`
-- `src/mir/RegAlloc.cpp`
-- `src/mir/FrameLowering.cpp`
 - `src/mir/AsmPrinter.cpp`
+- `scripts/verify_asm.sh`
+- `scripts/test_lab3_final.sh`
 
-## 4. 当前最小示例实现说明
+## 4. MIR 结构
 
-当前 IR -> 汇编仅覆盖最小子集：
+MIR 层定义了：
 
-1. 仅支持单函数 `main`、单基本块的最小流程。
-2. 仅支持由当前 Lab2 最小 IR 产生的 `alloca`、`load`、`store`、`add`、`ret`。
-3. 局部变量与中间结果当前统一采用栈槽模型：所有值先映射到栈槽，再通过固定寄存器 `w0`、`w8`、`w9` 配合 `ldur/stur/add` 生成汇编。
-4. `RegAlloc` 当前仅执行最小一致性检查，不实现真实寄存器分配。
-5. `FrameLowering` 当前会插入最小序言/尾声，并按 16 字节对齐栈帧。
+- `MachineModule`
+- `MachineFunction`
+- `MachineBasicBlock`
+- `MachineInstr`
+- `Operand`
+- `FrameSlot`
+- `VRegInfo`
 
-说明：当前阶段后端主要用于演示完整流程。即使中间值可以暂存在寄存器中，也会先写回栈槽，而不是直接构造更接近最终机器代码的寄存器流。后续实验中，同学可按需求继续扩展指令选择、寄存器分配、调用约定与控制流相关功能。
+`Operand` 支持物理寄存器、虚拟寄存器、立即数、栈帧索引、标签、全局符号和条件码。`PhysReg` 中定义了 AArch64 常用的 `W/X/S` 寄存器、`SP`、`X29`、`X30` 和零寄存器。
 
-## 5. 构建与运行
+## 5. Lowering 做法
+
+`LowerToMIR` 遍历 IR 模块：
+
+1. 先处理全局变量，记录符号名、大小和初始值。
+2. 为每个有函数体的 IR 函数创建 `MachineFunction`。
+3. 为 IR 基本块创建对应 MIR 基本块，并预先收集 PHI。
+4. 将函数形参物化到栈槽。
+5. 顺序 lowering 非 PHI 指令。
+6. 为 PHI 生成边块和 `PhiCopy`。
+7. 重排基本块，使线性扫描寄存器分配更容易处理边块和回边。
+
+`Lowering.cpp` 使用 `ValueLoc` 记录 IR 值当前位于虚拟寄存器还是栈槽。常量、全局地址、局部地址和普通值通过 `MaterializeValue` / `MaterializeAddress` 统一物化。
+
+## 6. 汇编打印
+
+`AsmPrinter.cpp` 负责把 MIR 输出为 AArch64 汇编：
+
+- 全局变量输出到 `.data`。
+- 函数输出 `.global`、`.type`、函数标签和基本块局部标签。
+- `Prologue` / `Epilogue` 展开为保存/恢复 `x29/x30` 和调整 `sp`。
+- 栈访问会根据偏移选择 `sp` 或 `x29`，大偏移使用 `x16` 临时计算地址。
+- 浮点立即数通过位模式移动到 GPR，再 `fmov` 到 FPR。
+- 调用输出 `bl`，返回输出 `ret`。
+
+## 7. 验证方式
+
+全量构建：
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCOMPILER_PARSE_ONLY=OFF
 cmake --build build -j "$(nproc)"
 ```
 
-## 6. Lab3 验证方式
-
-可先用单个样例检查汇编输出是否基本正确：
+单用例：
 
 ```bash
-./build/bin/compiler --emit-asm test/test_case/functional/simple_add.sy
+./scripts/verify_asm.sh test/test_case/functional/simple_add.sy test/test_result/asm --run
 ```
 
-推荐使用统一脚本验证 “源码 -> 汇编 -> 可执行程序” 整体链路。`--run` 模式下会自动读取同名 `.in`，并将程序输出与退出码和同名 `.out` 比对，用于验证后端代码生成的正确性：
+批量：
 
 ```bash
-./scripts/verify_asm.sh test/test_case/functional/simple_add.sy test/test_result/function/asm --run
+./scripts/test_lab3_final.sh
 ```
 
-若最终输出 `输出匹配: test/test_case/simple_add.out`，说明当前示例用例 `return a + b` 的完整后端链路已经跑通。
-但最终不能只检查 `simple_add`。完成 Lab3 后，应对 `test/test_case` 下全部测试用例逐个回归，确认代码生成结果能够通过统一验证；如有需要，也可以自行编写批量测试脚本统一执行。
+`test_lab3_final.sh` 覆盖当前仓库列出的 functional 与 performance 用例，内部调用 `verify_asm.sh` 完成汇编、链接、QEMU 执行和输出比对。
